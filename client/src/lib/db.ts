@@ -14,7 +14,7 @@ export interface LocalPhoto extends PhotoMeta {
 export interface OutboxOp {
   seq?: number;
   opId: string;
-  type: 'inspection.upsert' | 'photo.put' | 'asset.update' | 'floor.upsert' | 'location.upsert' | 'team.upsert' | 'visit.upsert' | 'building.contacts' | 'document.put';
+  type: 'inspection.upsert' | 'photo.put' | 'asset.update' | 'floor.upsert' | 'location.upsert' | 'team.upsert' | 'visit.upsert' | 'building.contacts' | 'document.put' | 'asset.create';
   entityId: string;
   payload: unknown;
   clientAt: string;

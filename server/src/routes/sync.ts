@@ -82,7 +82,7 @@ sync.get('/pull', async (req, res) => {
 
 const Op = z.object({
   opId: z.string().min(8),
-  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put']),
+  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create']),
   clientAt: z.string().optional(),
   offline: z.boolean().optional(),
   payload: z.any(),
@@ -237,6 +237,24 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
         });
       }
       return saved;
+    }
+
+    case 'asset.create': {
+      // A unit the inventory sheet missed (found on site). Admins only; the tag must be new for this client.
+      if (u.role !== 'admin') throw new OpError('forbidden', 'Only an administrator can add a unit');
+      const b = (await q.query<{ client_id: string }>('SELECT client_id FROM buildings WHERE id = $1', [p.buildingId])).rows[0];
+      if (!b) throw new OpError('not_found', 'Site not found');
+      if (!['wheelchair', 'scoop_stretcher', 'folding_stretcher'].includes(p.equipmentType)) throw new OpError('invalid', 'Unknown equipment type');
+      const tag = clip(p.assetTag, 40).toUpperCase();
+      if (!/^[A-Z0-9][A-Z0-9-]{2,}$/.test(tag)) throw new OpError('invalid', 'Check the asset ID');
+      const dup = (await q.query('SELECT id FROM assets WHERE client_id = $1 AND asset_tag = $2', [b.client_id, tag])).rows[0];
+      if (dup) throw new OpError('conflict', `${tag} already exists`);
+      const flags = ['SERIAL_MISSING', ...(p.manufacturer ? [] : ['MAKE_UNKNOWN']), ...(p.model ? [] : ['MODEL_UNKNOWN']), 'AGE_UNKNOWN', ...(p.floorId ? [] : ['FLOOR_UNASSIGNED'])];
+      await q.query(`INSERT INTO assets (id, client_id, building_id, floor_id, location_id, equipment_type, asset_tag, manufacturer, model, data_flags)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [p.id, b.client_id, p.buildingId, p.floorId || null, p.locationId || null, p.equipmentType, tag, clip(p.manufacturer, 120) || null, clip(p.model, 120) || null, JSON.stringify(flags)]);
+      await audit(q, { user: u, action: 'asset.create', entityType: 'asset', entityId: p.id, clientId: b.client_id, changes: { tag, site: p.buildingId, type: p.equipmentType, note: clip(p.note, 300) }, ...meta });
+      return toAsset((await q.query('SELECT * FROM assets WHERE id = $1', [p.id])).rows[0]);
     }
 
     case 'document.put': {
