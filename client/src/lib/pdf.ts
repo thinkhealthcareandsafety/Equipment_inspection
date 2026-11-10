@@ -182,6 +182,13 @@ function drawCertificate(doc: jsPDF, insp: Inspection, ctx: PackContext) {
     doc.text(`Corrective action reference: ${insp.result.correctiveActionRef || '—'}`, MX + 2, y + 4); y += 8;
   }
 
+  if (h.notes?.trim()) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text('Notes', MX, y); y += 2;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    const lines = (doc.splitTextToSize(h.notes.trim(), CW - 4) as string[]).slice(0, 8);
+    doc.text(lines, MX + 2, y + 4); y += lines.length * 4 + 5;
+  }
+
   y = Math.max(y + 2, 205);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text('Declaration', MX, y); y += 5;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);

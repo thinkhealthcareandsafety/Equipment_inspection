@@ -223,6 +223,8 @@ export interface InspectionHeader {
   previousMaintenanceDate: string;
   nextDueDate: string;
   inspectionPerformedBy: string;
+  /** General notes from the inspector (optional), printed on the certificate. */
+  notes?: string;
 }
 
 /** 'discarded': an unfinished inspection someone threw away. Kept on the server (soft delete) so every device hides it. */

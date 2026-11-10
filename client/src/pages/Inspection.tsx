@@ -252,6 +252,12 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
                 </div>
               </div>
             )}
+            <label className="mt-4 block" data-notes>
+              <span className="label">Notes <span className="font-normal text-slate-400">(optional)</span></span>
+              <textarea className="input min-h-[52px] resize-y leading-snug" rows={2} maxLength={1000} value={h.notes ?? ''}
+                onChange={(ev) => update((d) => ({ ...d, header: { ...d.header, notes: ev.target.value } }))}
+                placeholder="Anything worth noting: where it was kept, who was there, parts needed…" />
+            </label>
             {!editDetails && missingHeader.length > 0 && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {missingHeader.map((f) => <HeaderInput key={f.key} f={f} insp={insp} t={t} update={update} error={err(`header.${f.key}`)} />)}
@@ -271,7 +277,7 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
                 <div className="text-[19px] font-bold tracking-[-0.02em]">Checks</div>
                 <div className="text-[13px] text-slate-500">OK or Problem for each line. <span className="whitespace-nowrap">More: Service, N/A, Fixed</span></div>
               </div>
-              <Button size="sm" variant="dark" icon={<Check className="h-4 w-4" />} disabled={answered === t.checks.length} onClick={allPass}>Rest OK</Button>
+              <Button size="sm" variant="dark" className="shrink-0 whitespace-nowrap" icon={<Check className="h-4 w-4" />} disabled={answered === t.checks.length} onClick={allPass}>Rest OK</Button>
             </div>
             <div className="divide-y divide-slate-100">
               {t.checks.map((item) => (
@@ -392,6 +398,7 @@ function CheckRow({ item, e, onSet, onPhoto, statusError, remarkError }: {
   statusError?: string; remarkError?: string;
 }) {
   const [more, setMore] = useState(e.status === 'M' || e.status === 'NA' || e.status === 'RECT');
+  const [noteOpen, setNoteOpen] = useState(false);
   const needsRemark = e.status === 'F' || e.status === 'M' || e.status === 'RECT';
   // Two big answers cover almost every line; the rarer ones sit under More.
   const big = (st: 'P' | 'F') => (
@@ -405,7 +412,7 @@ function CheckRow({ item, e, onSet, onPhoto, statusError, remarkError }: {
     <button key={st} type="button" disabled={disabled} onClick={() => { haptic(); onSet({ status: st }); }} title={STATUS_HINT[st]} aria-pressed={e.status === st}
       className={cx('h-10 flex-1 rounded-[10px] px-2 text-[14px] font-semibold transition duration-150 active:scale-95 disabled:opacity-30',
         e.status === st ? STATUS_STYLE[st] : 'bg-black/[.05] text-slate-600 hover:bg-black/[.08]')}>
-      {st === 'M' ? 'Service needed' : st === 'NA' ? 'N/A' : 'Fixed now'}
+      {st === 'M' ? 'Service' : st === 'NA' ? 'N/A' : 'Fixed'}
     </button>
   );
   return (
@@ -427,7 +434,15 @@ function CheckRow({ item, e, onSet, onPhoto, statusError, remarkError }: {
               </button>
             )}
           </div>
-          {more && <div className="mt-2 flex gap-1.5">{small('M')}{small('NA', !item.allowNA)}{small('RECT')}</div>}
+          {more && (
+            <div className="mt-2 flex gap-1.5">
+              {small('M')}{small('NA', !item.allowNA)}{small('RECT')}
+              <button type="button" onClick={() => { haptic(); setNoteOpen(true); }} aria-label="Add a note" title="Add a note to this line"
+                className={cx('grid h-10 w-10 shrink-0 place-items-center rounded-[10px] transition active:scale-95', noteOpen || e.remark ? 'bg-brand-600 text-white' : 'bg-black/[.05] text-slate-600 hover:bg-black/[.08]')}>
+                <PenLine className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
       {item.measurement && (
@@ -437,10 +452,10 @@ function CheckRow({ item, e, onSet, onPhoto, statusError, remarkError }: {
           {item.measurement.unit}{item.measurement.hint && <span className="text-xs text-slate-400">({item.measurement.hint})</span>}
         </div>
       )}
-      {(needsRemark || e.photoIds.length > 0) && (
+      {(needsRemark || e.photoIds.length > 0 || noteOpen || !!e.remark) && (
         <div className="mt-3 space-y-2 pl-8">
-          <input autoFocus={needsRemark && !e.remark} className={cx('input', remarkError && 'input-error')} value={e.remark} onChange={(ev) => onSet({ remark: ev.target.value })}
-            placeholder={e.status === 'F' ? 'What is the problem? (required)' : e.status === 'M' ? 'What maintenance is needed? (required)' : e.status === 'RECT' ? 'What did you fix? (required)' : 'Remark'} />
+          <input autoFocus={(needsRemark || noteOpen) && !e.remark} className={cx('input', remarkError && 'input-error')} value={e.remark} onChange={(ev) => onSet({ remark: ev.target.value })}
+            placeholder={e.status === 'F' ? 'What is the problem? (required)' : e.status === 'M' ? 'What maintenance is needed? (required)' : e.status === 'RECT' ? 'What did you fix? (required)' : 'Note (optional)'} />
           <PhotoStrip photoIds={e.photoIds} onAdd={onPhoto} onRemove={(id) => onSet({ photoIds: e.photoIds.filter((p) => p !== id) })} />
           {e.status === 'F' && item.safetyCritical && <div className="text-xs font-medium text-rose-700">Safety-critical — the asset goes out of service when you submit.</div>}
         </div>

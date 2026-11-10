@@ -30,6 +30,11 @@ export function PaperView({ insp, template }: { insp: Inspection; template: Chec
         </tbody>
       </table></div>
 
+      {insp.header.notes?.trim() && <>
+        <div className="mt-5 font-bold">Notes</div>
+        <div className="mt-1 whitespace-pre-wrap border border-slate-500 px-2 py-1.5">{insp.header.notes.trim()}</div>
+      </>}
+
       <div className="mt-5 font-bold">Equipment-Specific Checks</div>
       <div className="mt-1 -mx-1 overflow-x-auto px-1"><table className="w-full border-collapse">
         <thead><tr className="bg-[#585858] text-left text-xs text-white">
