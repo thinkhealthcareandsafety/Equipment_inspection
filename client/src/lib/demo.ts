@@ -74,6 +74,11 @@ export async function demoApi<T>(path: string, init: RequestInit & { json?: unkn
           const b = await db.buildings.get(op.payload.id);
           result = b ? { ...b, contacts: op.payload.contacts } : { ok: true };
           audit('site.contacts', 'building', { contacts: op.payload.contacts?.length ?? 0 });
+        } else if (op.type === 'building.location') {
+          const b = await db.buildings.get(op.payload.id);
+          const { id: _id, ...rest } = op.payload;
+          result = b ? { ...b, geo: rest.geo, address: rest.address || null, placement: rest.placement || null } : { ok: true };
+          audit('site.location', 'building', { address: op.payload.address });
         } else if (op.type === 'document.put') {
           const { data: _d, withFile: _w, ...meta } = op.payload;
           result = meta;

@@ -5,3 +5,4 @@ export * from './dates.ts';
 export * from './quarters.ts';
 export * from './importer.ts';
 export * from './ids.ts';
+export * from './geo.ts';

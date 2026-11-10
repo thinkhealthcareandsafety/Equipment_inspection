@@ -12,6 +12,7 @@ import { openOrCreateInspection, updateAsset, upsertFloor, upsertLocation } from
 import { AssetStatusBadge, Badge, Bar, Button, Card, Chip, cx, DismissButton, Empty, EquipmentAvatar, Field, PageHeader, QuarterBadge, SearchField, Sheet, useToast } from '../components/ui.tsx';
 import { Select } from '../components/Pickers.tsx';
 import { ContactLine, ContactsSheet, DateTile, nextVisit, ScheduleSheet } from '../components/Plan.tsx';
+import { SiteLocation } from '../components/SiteMap.tsx';
 import { PoCell, PurchaseOrderSheet } from '../components/Documents.tsx';
 import { Skeleton } from './Dashboard.tsx';
 import { rememberSite, textMatches } from '../lib/search.ts';
@@ -150,6 +151,8 @@ export function BuildingPage() {
         </div>
         </div>
       </Card>
+
+      <SiteLocation building={building} canEdit={can.manageSites(user.role)} />
 
       {staff && floors.length === 0 && !floorsTipHidden && (
         <div data-floors-tip className="mb-4 flex items-center gap-1 rounded-2xl border border-dashed border-brand-300 bg-brand-50/60 pr-2 transition hover:bg-brand-50">

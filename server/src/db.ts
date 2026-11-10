@@ -180,6 +180,8 @@ CREATE TABLE IF NOT EXISTS visits (
 CREATE INDEX IF NOT EXISTS visits_seq ON visits(seq);
 
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS contacts jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE buildings ADD COLUMN IF NOT EXISTS geo jsonb;
+ALTER TABLE buildings ADD COLUMN IF NOT EXISTS placement text;
 
 CREATE TABLE IF NOT EXISTS documents (
   id uuid PRIMARY KEY, client_id uuid NOT NULL, building_id uuid NOT NULL REFERENCES buildings(id),

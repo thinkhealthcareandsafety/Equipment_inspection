@@ -85,6 +85,10 @@ export interface Building {
   address?: string | null; notes?: string | null;
   /** Missing on rows downloaded before contacts existed; treat as []. */
   contacts?: SiteContact[];
+  /** Map pin / address search for the site page and directions. */
+  geo?: import('./geo.ts').SiteGeo | null;
+  /** Where the units are kept, one place per line, e.g. "Level 1 – outside Medical Room". */
+  placement?: string | null;
   seq?: number;
 }
 

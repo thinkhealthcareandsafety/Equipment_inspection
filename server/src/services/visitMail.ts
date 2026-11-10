@@ -5,7 +5,7 @@
  * and a cancellation removes it. Needs SMTP_URL and MAIL_FROM; without them nothing is sent.
  */
 import nodemailer from 'nodemailer';
-import { formatDate, quarterOf, weekday, type SiteContact, type Visit } from '@think/shared';
+import { formatDate, placeUrl, quarterOf, weekday, type SiteContact, type SiteGeo, type Visit } from '@think/shared';
 import type { Queryable } from '../db.ts';
 import { config } from '../config.ts';
 
@@ -23,8 +23,8 @@ const addressOf = (from: string) => from.match(/<([^>]+)>/)?.[1] ?? from;
 
 export async function sendVisitMail(q: Queryable, visit: Visit, change: VisitChange, before: Visit | null, byName: string) {
   if (!mailEnabled()) return { sent: false, reason: 'Email is not set up (SMTP_URL)' };
-  const b = (await q.query<{ name: string; city: string; address: string | null; contacts: SiteContact[] }>(
-    'SELECT name, city, address, contacts FROM buildings WHERE id = $1', [visit.buildingId])).rows[0];
+  const b = (await q.query<{ name: string; city: string; address: string | null; contacts: SiteContact[]; geo: SiteGeo | null; placement: string | null }>(
+    'SELECT name, city, address, contacts, geo, placement FROM buildings WHERE id = $1', [visit.buildingId])).rows[0];
   if (!b) return { sent: false, reason: 'Site not found' };
   const team = (await q.query<{ name: string; email: string }>(
     `SELECT name, email FROM team_members WHERE active AND email IS NOT NULL AND email <> '' ORDER BY name`)).rows;
@@ -54,6 +54,8 @@ export async function sendVisitMail(q: Queryable, visit: Visit, change: VisitCha
     ['Inspector', who],
     ['Units to inspect', String(units)],
     ...(contact ? [['Site contact', [contact.name, contact.role, contact.phone].filter(Boolean).join(' · ')] as [string, string]] : []),
+    ...(b.placement ? [['Where the units are', b.placement.split(/\n+/).join('; ')] as [string, string]] : []),
+    ...(b.geo || b.address ? [['Map', placeUrl(b.geo, `${b.name}, ${b.address ?? b.city}`)] as [string, string]] : []),
     ...(po ? [['Purchase order', `${po.number}${po.doc_date ? ` (${formatDate(po.doc_date)})` : ''}`] as [string, string]] : []),
     ...(visit.note ? [['Note', visit.note] as [string, string]] : []),
     ['Planned by', byName],

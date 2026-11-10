@@ -1,7 +1,7 @@
 /** All writes go through here: local DB first, then the sync outbox. */
 import {
   applyDerivedResult, assetAfterInspection, DEFAULT_TEMPLATES, emptyChecks, emptyFunctionalTest, lockMessage, needsInspection,
-  nextQuarterDue, normalizeFunctionalTest, quarterLock, REVIEW_REQUIRED, todayISO, uuid,
+  nextQuarterDue, normalizeFunctionalTest, parseMapsCoords, parseMapsPlace, quarterLock, REVIEW_REQUIRED, todayISO, uuid, type SiteGeo,
   type Asset, type Building, type ChecklistTemplate, type EquipmentType, type Inspection, type InspectionEvent, type Signature, type SiteContact,
   type TeamMember, type User, type Visit, type SiteDocument, DOCUMENT_MAX_BYTES, DOCUMENT_TYPES,
 } from '@think/shared';
@@ -240,6 +240,27 @@ export async function saveSiteContacts(building: Building, contacts: SiteContact
     .filter((c) => c.name);
   await db.buildings.update(building.id, { contacts: clean });
   await enqueue({ type: 'building.contacts', entityId: building.id, payload: { id: building.id, contacts: clean } }, true);
+}
+
+export interface SiteLocationInput { mapsUrl: string; address: string; placement: string }
+
+/** Saves where a site is. The pin is read from the Google Maps link here when it can be; a short link is read by the server. */
+export async function saveSiteLocation(building: Building, input: SiteLocationInput) {
+  const mapsUrl = input.mapsUrl.trim();
+  const address = input.address.trim();
+  const placement = input.placement.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const linkChanged = mapsUrl !== (building.geo?.mapsUrl ?? '');
+  const pin = parseMapsCoords(mapsUrl);
+  const prev = building.geo;
+  const geo: SiteGeo | null = mapsUrl || address
+    ? linkChanged || !prev
+      ? { lat: pin?.lat ?? null, lng: pin?.lng ?? null, query: parseMapsPlace(mapsUrl) || address, mapsUrl: mapsUrl || null, exact: !!pin }
+      : { ...prev, query: prev.exact ? prev.query : parseMapsPlace(mapsUrl) || address || prev.query }
+    : null;
+  await db.buildings.update(building.id, { geo, address: address || null, placement: placement || null });
+  await enqueue({ type: 'building.location', entityId: building.id, payload: {
+    id: building.id, mapsUrl: mapsUrl || null, address, placement, query: geo?.query ?? '', lat: geo?.lat ?? null, lng: geo?.lng ?? null, exact: geo?.exact ?? false, geo,
+  } }, true);
 }
 
 /** Prepares a purchase-order file: photos are shrunk to a sharp, readable JPEG; PDFs are kept as they are. */

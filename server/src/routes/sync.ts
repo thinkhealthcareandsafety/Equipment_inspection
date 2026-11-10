@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES, isISODate, uuid, type Inspection, type SiteContact } from '@think/shared';
+import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES, isISODate, isMapsHost, isShortMapsLink, parseMapsCoords, parseMapsPlace, uuid, type Inspection, type SiteContact, type SiteGeo } from '@think/shared';
 import { audit, getDb, type Queryable } from '../db.ts';
 import { isStaff, requireAuth, scope, type AuthUser } from '../lib/auth.ts';
 import { toAsset, toBuilding, toClient, toDocument, toFloor, toInspection, toLocation, toTeam, toVisit } from '../lib/mappers.ts';
@@ -82,7 +82,7 @@ sync.get('/pull', async (req, res) => {
 
 const Op = z.object({
   opId: z.string().min(8),
-  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create']),
+  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create', 'building.location']),
   clientAt: z.string().optional(),
   offline: z.boolean().optional(),
   payload: z.any(),
@@ -288,6 +288,31 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
         FROM documents WHERE id = $1`, [p.id])).rows[0]);
     }
 
+    case 'building.location': {
+      if (u.role === 'client_admin') throw new OpError('forbidden', 'Only Think Health staff can change a site location');
+      const exists = (await q.query<{ client_id: string }>('SELECT client_id FROM buildings WHERE id = $1', [p.id])).rows[0];
+      if (!exists) throw new OpError('not_found', 'Site not found');
+      let mapsUrl = clip(p.mapsUrl, 600) || null;
+      if (mapsUrl && !/^https?:\/\//i.test(mapsUrl) && !parseMapsCoords(mapsUrl)) throw new OpError('invalid', 'Paste the link from Google Maps (Share, then Copy link)');
+      if (mapsUrl && /^https?:/i.test(mapsUrl)) {
+        let host = ''; try { host = new URL(mapsUrl).hostname; } catch { /* checked below */ }
+        if (!isMapsHost(host)) throw new OpError('invalid', 'That is not a Google Maps link');
+      }
+      // A short link (maps.app.goo.gl/…) hides the pin; follow it to the full link, Google hosts only.
+      const full = mapsUrl && isShortMapsLink(mapsUrl) ? await expandMapsLink(mapsUrl) : mapsUrl;
+      const pin = parseMapsCoords(full) ?? (Number.isFinite(p.lat) && Number.isFinite(p.lng) ? { lat: Number(p.lat), lng: Number(p.lng) } : null);
+      const query = clip(p.query, 300) || parseMapsPlace(full) || clip(p.address, 300);
+      const geo: SiteGeo | null = mapsUrl || query || pin
+        ? { lat: pin?.lat ?? null, lng: pin?.lng ?? null, query, mapsUrl, exact: !!(pin && (mapsUrl ? parseMapsCoords(full) : p.exact)) }
+        : null;
+      const row = (await q.query<Record<string, any>>('SELECT * FROM buildings WHERE id = $1 FOR UPDATE', [p.id])).rows[0];
+      await q.query(`UPDATE buildings SET geo = $2, address = $3, placement = $4, seq = nextval('change_seq') WHERE id = $1`,
+        [p.id, geo ? JSON.stringify(geo) : null, clip(p.address, 300) || null, clip(p.placement, 600) || null]);
+      await audit(q, { user: u, action: 'site.location', entityType: 'building', entityId: p.id, clientId: row.client_id,
+        changes: { before: { geo: row.geo, address: row.address, placement: row.placement }, after: { geo, address: p.address ?? null, placement: p.placement ?? null } }, ...meta });
+      return toBuilding((await q.query('SELECT * FROM buildings WHERE id = $1', [p.id])).rows[0]);
+    }
+
     case 'building.contacts': {
       const row = (await q.query<Record<string, any>>('SELECT * FROM buildings WHERE id = $1 FOR UPDATE', [p.id])).rows[0];
       if (!row) throw new OpError('not_found', 'Site not found');
@@ -307,3 +332,20 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
 }
 
 const clip = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+
+/** Follows a Google Maps short link (up to 5 hops, Google hosts only) and returns the long link, or the input on any failure. */
+async function expandMapsLink(url: string): Promise<string> {
+  let cur = url;
+  try {
+    for (let i = 0; i < 5; i++) {
+      const r = await fetch(cur, { redirect: 'manual', signal: AbortSignal.timeout(4000), headers: { 'User-Agent': 'Mozilla/5.0 (Think Inspect)' } });
+      const next = r.headers.get('location');
+      if (!next) break;
+      const abs = new URL(next, cur);
+      if (!isMapsHost(abs.hostname)) break;
+      cur = abs.toString();
+      if (parseMapsCoords(cur)) break;
+    }
+  } catch { /* offline or slow: keep what we have */ }
+  return cur;
+}

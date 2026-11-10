@@ -100,7 +100,7 @@ async function push() {
         if (op.type === 'photo.put') await db.photos.update(op.entityId, { synced: true });
         if (op.type === 'asset.update' && r.result) await db.assets.put(r.result);
         if (op.type === 'visit.upsert' && r.result?.id) await db.visits.put(r.result);
-        if (op.type === 'building.contacts' && r.result?.id) await db.buildings.put(r.result);
+        if ((op.type === 'building.contacts' || op.type === 'building.location') && r.result?.id) await db.buildings.put(r.result);
         if (op.type === 'document.put' && r.result?.id) {
           const local = await db.documents.get(r.result.id);
           if (r.result.deleted) await db.documents.delete(r.result.id);
