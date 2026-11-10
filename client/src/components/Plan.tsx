@@ -6,8 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CalendarCheck2, Check, Mail, MessageCircle, Pencil, Phone, Plus, Trash2, UserRound } from 'lucide-react';
 import {
   addDays, dayLabel, formatDate, quarterName, quarterOf, shiftQuarter, todayISO, uuid, weekday,
-  type Building, type SiteContact, type Visit,
-} from '@think/shared';
+  type Building, type SiteContact, type Visit, joinPeople, peopleLabel, visitPeople } from '@think/shared';
 import { useServerInfo, useTeam, useUser } from '../lib/hooks.ts';
 import { cancelVisit, saveSiteContacts, saveVisit } from '../lib/store.ts';
 import { Button, cx, Field, haptic, Sheet, useToast } from './ui.tsx';
@@ -65,11 +64,13 @@ export function ScheduleSheet({ open, onClose, building, visit, left, onSaved }:
   const info = useServerInfo();
   const first = (n: string) => n.split(' ')[0];
   const withEmail = team.filter((m) => m.email);
-  const going = withEmail.find((m) => m.name === inspector);
-  const others = withEmail.filter((m) => m !== going);
+  const people = visitPeople(inspector);
+  const togglePerson = (name: string) => { haptic(); setInspector(joinPeople(people.includes(name) ? people.filter((n) => n !== name) : [...people, name])); };
+  const going = withEmail.filter((m) => people.includes(m.name));
+  const others = withEmail.filter((m) => !going.includes(m));
   const mailLine = !withEmail.length ? null
     : info?.mail === false ? 'Visit emails start once the office mailbox is connected.'
-    : going ? `Emails ${going.name}${others.length ? `, copy to ${others.map((m) => first(m.name)).join(', ')}` : ''}, with a calendar invite.`
+    : going.length ? `Emails ${peopleLabel(joinPeople(going.map((m) => m.name)))}${others.length ? `, copy to ${others.map((m) => first(m.name)).join(', ')}` : ''}, with a calendar invite.`
     : `Emails the team (${withEmail.map((m) => first(m.name)).join(', ')}) with a calendar invite.`;
 
   const save = async () => {
@@ -121,16 +122,16 @@ export function ScheduleSheet({ open, onClose, building, visit, left, onSaved }:
       {inNext && <p className="mt-2 rounded-[12px] bg-sky-500/[.1] px-3 py-2 text-[14px] text-sky-800">This day is in {quarterName(shiftQuarter(q, 1))}. Its inspections open on {formatDate(shiftQuarter(q, 1).from)}.</p>}
 
       <div className="mt-5" />
-      <Field label="Who is going" group>
-        <div className="flex flex-wrap gap-2">
-          <PersonChip on={!inspector} onClick={() => setInspector('')}>Decide later</PersonChip>
-          {team.map((m) => <PersonChip key={m.id} on={inspector === m.name} onClick={() => setInspector(m.name)}>{m.name}</PersonChip>)}
-          {inspector && !team.some((m) => m.name === inspector) && <PersonChip on onClick={() => undefined}>{inspector}</PersonChip>}
+      <Field label="Who is going" group aside={<span className="font-normal text-slate-400">{people.length > 1 ? `${people.length} people` : 'Pick one or more'}</span>}>
+        <div className="flex flex-wrap gap-2" data-people>
+          <PersonChip on={!people.length} onClick={() => setInspector('')}>Decide later</PersonChip>
+          {team.map((m) => <PersonChip key={m.id} on={people.includes(m.name)} onClick={() => togglePerson(m.name)}>{m.name}</PersonChip>)}
+          {people.filter((n) => !team.some((m) => m.name === n)).map((n) => <PersonChip key={n} on onClick={() => togglePerson(n)}>{n}</PersonChip>)}
         </div>
       </Field>
 
       <div className="mt-5">
-        <Field label="Note for the inspector (optional)">
+        <Field label={people.length > 1 ? "Note for the team (optional)" : "Note for the inspector (optional)"}>
           <textarea className="input min-h-[72px] resize-y" maxLength={500} placeholder="e.g. Report to the security desk, ask for the facility team" value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
       </div>

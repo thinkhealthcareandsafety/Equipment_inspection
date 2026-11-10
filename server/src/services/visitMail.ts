@@ -1,11 +1,11 @@
 /**
  * Email the team when a site visit is planned, moved or cancelled.
- * To: the inspector who is going (everyone on the team when nobody is chosen yet). Cc: the rest of the team.
+ * To: the people who are going (everyone on the team when nobody is chosen yet). Cc: the rest of the team.
  * Each email carries a calendar invite, so the visit lands in their calendar; a change updates the same event
  * and a cancellation removes it. Needs SMTP_URL and MAIL_FROM; without them nothing is sent.
  */
 import nodemailer from 'nodemailer';
-import { formatDate, placeUrl, quarterOf, weekday, type SiteContact, type SiteGeo, type Visit } from '@think/shared';
+import { formatDate, peopleLabel, placeUrl, visitPeople, quarterOf, weekday, type SiteContact, type SiteGeo, type Visit } from '@think/shared';
 import type { Queryable } from '../db.ts';
 import { config } from '../config.ts';
 
@@ -29,9 +29,10 @@ export async function sendVisitMail(q: Queryable, visit: Visit, change: VisitCha
   const team = (await q.query<{ name: string; email: string }>(
     `SELECT name, email FROM team_members WHERE active AND email IS NOT NULL AND email <> '' ORDER BY name`)).rows;
   if (!team.length) return { sent: false, reason: 'No team member has an email address' };
-  const going = visit.inspector ? team.find((m) => m.name.trim().toLowerCase() === visit.inspector.trim().toLowerCase()) : undefined;
-  const to = going ? [going] : team;
-  const cc = going ? team.filter((m) => m.email !== going.email) : [];
+  const names = visitPeople(visit.inspector).map((n) => n.toLowerCase());
+  const going = team.filter((m) => names.includes(m.name.trim().toLowerCase()));
+  const to = going.length ? going : team;
+  const cc = going.length ? team.filter((m) => !going.includes(m)) : [];
   const qStart = quarterOf(visit.date).from;
   const units = Number((await q.query<{ n: string }>(
     `SELECT count(*) AS n FROM assets WHERE building_id = $1 AND status <> 'removed' AND (last_inspection_date IS NULL OR last_inspection_date < $2)`,
@@ -40,7 +41,7 @@ export async function sendVisitMail(q: Queryable, visit: Visit, change: VisitCha
   const po = (await q.query<{ number: string; doc_date: string | null }>(
     `SELECT number, doc_date FROM documents WHERE building_id = $1 AND NOT deleted ORDER BY COALESCE(doc_date, '') DESC, created_at DESC LIMIT 1`, [visit.buildingId])).rows[0];
   const site = `${b.name}, ${b.city}`;
-  const who = visit.inspector || 'Not decided yet';
+  const who = peopleLabel(visit.inspector) || 'Not decided yet';
   const link = `${config.appUrl}/sites/${visit.buildingId}`;
   const verb = change === 'planned' ? 'planned' : change === 'changed' ? 'changed' : 'cancelled';
   const subject = change === 'cancelled'
@@ -51,7 +52,7 @@ export async function sendVisitMail(q: Queryable, visit: Visit, change: VisitCha
   const rows: [string, string][] = [
     ['Site', site],
     ['Date', day(visit.date)],
-    ['Inspector', who],
+    [visitPeople(visit.inspector).length > 1 ? 'Inspectors' : 'Inspector', who],
     ['Units to inspect', String(units)],
     ...(contact ? [['Site contact', [contact.name, contact.role, contact.phone].filter(Boolean).join(' · ')] as [string, string]] : []),
     ...(b.placement ? [['Where the units are', b.placement.split(/\n+/).join('; ')] as [string, string]] : []),

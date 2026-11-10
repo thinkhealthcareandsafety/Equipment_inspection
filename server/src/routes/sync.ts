@@ -215,7 +215,7 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
       await q.query(`INSERT INTO visits (id, client_id, building_id, visit_date, inspector, note, status, created_by, created_by_name)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
         ON CONFLICT (id) DO UPDATE SET visit_date=$4, inspector=$5, note=$6, status=$7, updated_at=now(), seq=nextval('change_seq')`,
-        [p.id, b.client_id, p.buildingId, p.date, clip(p.inspector, 80), clip(p.note, 500), status, u.id, clip(p.createdByName || u.name, 80)]);
+        [p.id, b.client_id, p.buildingId, p.date, clip(p.inspector, 300), clip(p.note, 500), status, u.id, clip(p.createdByName || u.name, 80)]);
       await audit(q, { user: u, action: !prev ? 'visit.plan' : status === 'cancelled' ? 'visit.cancel' : 'visit.update', entityType: 'visit',
         entityId: p.id, clientId: b.client_id, changes: { site: p.buildingId, date: p.date, inspector: p.inspector, before: prev ? toVisit(prev) : null }, ...meta });
       const saved = toVisit((await q.query('SELECT * FROM visits WHERE id = $1', [p.id])).rows[0]);

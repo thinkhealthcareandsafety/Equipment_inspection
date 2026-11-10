@@ -10,7 +10,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Archive, Building2, CalendarDays, CalendarPlus, ChevronRight, ClipboardCheck, PenLine, ScanLine, ShieldAlert } from 'lucide-react';
 import {
   addDays, dayLabel, daysLeftIn, diffDays, EQUIPMENT_LABELS, formatDate, fyLabel, inQuarter, isMine, isOpen, pastQuarters, quarterElapsed,
-  quarterLabel, quarterLength, quarterName, quarterOf, shiftQuarter, todayISO, weekday, type Quarter,
+  quarterLabel, quarterLength, quarterName, quarterOf, shiftQuarter, todayISO, weekday, type Quarter, peopleLabel
 } from '@think/shared';
 import { can, useAllData, useUser } from '../lib/hooks.ts';
 import { buildReport, closingSoon, EMPTY_FILTERS } from '../lib/reports.ts';
@@ -240,7 +240,7 @@ function ThisQuarter({ data, report, byCity }: { data: AllData; report: Report; 
                         <DateTile date={v.date} />
                         <Link to={`/sites/${b.id}`} className="min-w-0 flex-1">
                           <div className="truncate text-[17px] font-semibold tracking-[-0.01em]">{b.name} <span className="font-normal text-slate-500">· {b.city}</span></div>
-                          <div className="truncate text-[14px] text-slate-500">{dayLabel(v.date, today)} · {v.inspector || 'Inspector not decided'} · {n === 0 ? 'all done' : `${n} to inspect`}</div>
+                          <div className="truncate text-[14px] text-slate-500">{dayLabel(v.date, today)} · {peopleLabel(v.inspector) || 'Inspector not decided'} · {n === 0 ? 'all done' : `${n} to inspect`}</div>
                         </Link>
                         {contact && <ContactActions contact={contact} callOnly />}
                       </div>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarCheck2, CalendarPlus, Clock } from 'lucide-react';
-import { dayLabel, quarterLabel, quarterOf, type Visit } from '@think/shared';
+import { dayLabel, quarterLabel, quarterOf, type Visit, peopleLabel } from '@think/shared';
 import { useAllData } from '../lib/hooks.ts';
 import { nextVisit, ScheduleSheet } from '../components/Plan.tsx';
 import { buildReport, EMPTY_FILTERS } from '../lib/reports.ts';
@@ -85,10 +85,10 @@ export function SiteRow({ g, showCity, visit, onPlan }: { g: Group; showCity?: b
       </Link>
       <div className="shrink-0 pr-3">
         {visit ? (
-          <button type="button" onClick={onPlan} data-visit-chip title={`Visit planned${visit.inspector ? ` · ${visit.inspector}` : ''}. Tap to change.`}
+          <button type="button" onClick={onPlan} data-visit-chip title={`Visit planned${visit.inspector ? ` · ${peopleLabel(visit.inspector)}` : ''}. Tap to change.`}
             className="flex h-9 items-center gap-1.5 rounded-full bg-brand-500/[.12] px-3 text-[14px] font-semibold text-brand-700 transition hover:bg-brand-500/[.18] active:scale-95">
             <CalendarCheck2 className="h-4 w-4" />{dayLabel(visit.date)}
-            {visit.inspector && <span className="hidden font-medium text-brand-700/75 md:inline">· {visit.inspector.split(' ')[0]}</span>}
+            {visit.inspector && <span className="hidden font-medium text-brand-700/75 md:inline">· {peopleLabel(visit.inspector, true)}</span>}
           </button>
         ) : left > 0 ? (
           <button type="button" onClick={onPlan} data-plan

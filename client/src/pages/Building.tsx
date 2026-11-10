@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { CalendarPlus, Check, ChevronRight, ClipboardCheck, Factory, Layers, MapPin, Pencil, Plus, Printer, SquareCheck, Trash2, X } from 'lucide-react';
 import { downloadQrLabels } from '../lib/qr.ts';
 import {
-  dayLabel, daysLeftIn, EQUIPMENT_LABELS, formatDate, missingDetails, needsInspection, quarterLabel, quarterLock, quarterName, quarterOf, type Asset, type EquipmentType,
+  dayLabel, daysLeftIn, EQUIPMENT_LABELS, formatDate, missingDetails, needsInspection, quarterLabel, quarterLock, quarterName, quarterOf, type Asset, type EquipmentType, peopleLabel
 } from '@think/shared';
 import { db } from '../lib/db.ts';
 import { can, useDismissed, useUser } from '../lib/hooks.ts';
@@ -134,7 +134,7 @@ export function BuildingPage() {
             <button type="button" onClick={() => setPlanOpen(true)} data-next-visit className="flex w-full items-center gap-3 text-left transition active:opacity-70">
               <DateTile date={visit.date} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[16px] font-semibold">{dayLabel(visit.date)}{visit.inspector ? ` · ${visit.inspector}` : ''}</span>
+                <span className="block truncate text-[16px] font-semibold">{dayLabel(visit.date)}{visit.inspector ? ` · ${peopleLabel(visit.inspector, true)}` : ''}</span>
                 <span className="block truncate text-[14px] text-slate-500">{visit.note || (visit.inspector ? 'Planned' : 'Inspector not decided yet')}</span>
               </span>
               <span className="shrink-0 text-[15px] font-semibold text-brand-700">Change</span>
