@@ -168,7 +168,7 @@ export function Empty({ icon, title, children, action }: { icon?: ReactNode; tit
   );
 }
 
-export function Sheet({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Sheet({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean | 'xl' }) {
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -180,7 +180,7 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
       <div className="animate-scrim absolute inset-0 bg-black/30 backdrop-blur-[6px]" onClick={onClose} />
-      <div role="dialog" aria-modal="true" className={cx('animate-sheet relative flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-white shadow-lift sm:rounded-[28px]', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+      <div role="dialog" aria-modal="true" className={cx('animate-sheet relative flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-white shadow-lift sm:rounded-[28px]', wide === 'xl' ? 'sm:max-w-5xl' : wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="mx-auto mt-2 h-[5px] w-9 shrink-0 rounded-full bg-black/[.18] sm:hidden" />
         <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-3 sm:pt-5">
           <div className="text-[20px] font-bold tracking-[-0.02em]">{title}</div>

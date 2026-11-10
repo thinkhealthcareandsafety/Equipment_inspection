@@ -150,9 +150,8 @@ export function BuildingPage() {
           )}
         </div>
         </div>
+        <SiteLocation building={building} canEdit={can.manageSites(user.role)} />
       </Card>
-
-      <SiteLocation building={building} canEdit={can.manageSites(user.role)} />
 
       {staff && floors.length === 0 && !floorsTipHidden && (
         <div data-floors-tip className="mb-4 flex items-center gap-1 rounded-2xl border border-dashed border-brand-300 bg-brand-50/60 pr-2 transition hover:bg-brand-50">
