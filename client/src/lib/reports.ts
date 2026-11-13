@@ -3,6 +3,7 @@ import {
   daysLeftIn, EQUIPMENT_LABELS, fyLabel, inQuarter, quarterFromKey, quarterLabel, quarterOf, shiftQuarter, todayISO, CLOSING_DAYS,
   type Asset, type AssetStatus, type Building, type Client, type EquipmentType, type Floor, type Inspection, type OpenDefect, type Quarter,
 } from '@think/shared';
+import { floorLabel } from '@think/shared';
 
 export interface ReportFilters {
   clientId: string; city: string; buildingId: string; floorId: string;
@@ -129,7 +130,7 @@ export function buildReport(
       case 'building': return [a.buildingId, b?.name ?? '—', b?.city ?? ''];
       case 'floor': {
         const fl = a.floorId ? fById.get(a.floorId) : undefined;
-        return [`${a.buildingId}|${a.floorId ?? 'none'}`, fl?.name ?? 'Unassigned floor', b ? `${b.name}, ${b.city}` : ''];
+        return [`${a.buildingId}|${a.floorId ?? 'none'}`, fl ? floorLabel(fl) : 'Unassigned floor', b ? `${b.name}, ${b.city}` : ''];
       }
       case 'equipmentType': return [a.equipmentType, EQUIPMENT_LABELS[a.equipmentType], ''];
     }

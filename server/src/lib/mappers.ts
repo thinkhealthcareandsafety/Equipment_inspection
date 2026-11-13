@@ -24,7 +24,7 @@ export const toVisit = (r: Row): Visit => ({
 });
 
 export const toFloor = (r: Row): Floor & { deleted: boolean } => ({
-  id: r.id, buildingId: r.building_id, clientId: r.client_id, name: r.name, sortOrder: r.sort_order, deleted: r.deleted, seq: num(r.seq),
+  id: r.id, buildingId: r.building_id, clientId: r.client_id, name: r.name, sortOrder: r.sort_order, block: r.block ?? null, deleted: r.deleted, seq: num(r.seq),
 });
 
 export const toLocation = (r: Row): Location & { deleted: boolean } => ({

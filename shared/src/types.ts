@@ -130,7 +130,12 @@ export interface Visit {
   seq?: number;
 }
 
-export interface Floor { id: string; buildingId: string; clientId: string; name: string; sortOrder: number; seq?: number }
+export interface Floor {
+  id: string; buildingId: string; clientId: string; name: string; sortOrder: number;
+  /** Building / tower / wing within the site, e.g. "A" or "Tower 2"; empty when the site has one building. */
+  block?: string | null;
+  seq?: number;
+}
 
 export interface Location { id: string; floorId: string; buildingId: string; clientId: string; name: string; seq?: number }
 

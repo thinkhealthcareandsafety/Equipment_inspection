@@ -9,6 +9,7 @@ import { db } from './db.ts';
 import { getSession } from './api.ts';
 import { compressImage } from './image.ts';
 import { enqueue } from './sync.ts';
+import { floorLabel } from '@think/shared';
 
 export async function templateFor(id: EquipmentType): Promise<ChecklistTemplate> {
   const all = await db.templates.where('id').equals(id).toArray();
@@ -35,7 +36,7 @@ export async function createInspection(asset: Asset, user: User, opts: { kind?: 
   const today = todayISO();
   const tech = await technicianName(user);
   // Floor not recorded yet: reuse the location this inspector entered at the same site today (they work floor by floor).
-  let location = [floor?.name, location_?.name].filter(Boolean).join(' · ');
+  let location = [floorLabel(floor), location_?.name].filter(Boolean).join(' · ');
   if (!location) {
     const recent = (await db.inspections.where('buildingId').equals(asset.buildingId).toArray())
       .filter((i) => i.createdBy === user.id && i.header.inspectionDate === today && i.header.siteLocationDepartment)
@@ -160,10 +161,11 @@ export async function updateAsset(asset: Asset, patch: Partial<Pick<Asset, 'floo
   await enqueue({ type: 'asset.update', entityId: asset.id, payload: { id: asset.id, patch } });
 }
 
-export async function upsertFloor(f: { id?: string; buildingId: string; clientId: string; name: string; sortOrder: number; deleted?: boolean }) {
+export async function upsertFloor(f: { id?: string; buildingId: string; clientId: string; name: string; sortOrder: number; block?: string | null; deleted?: boolean }) {
   const id = f.id ?? uuid();
-  if (f.deleted) await db.floors.delete(id); else await db.floors.put({ id, buildingId: f.buildingId, clientId: f.clientId, name: f.name, sortOrder: f.sortOrder });
-  await enqueue({ type: 'floor.upsert', entityId: id, payload: { ...f, id } });
+  const block = f.block?.trim() || null;
+  if (f.deleted) await db.floors.delete(id); else await db.floors.put({ id, buildingId: f.buildingId, clientId: f.clientId, name: f.name, sortOrder: f.sortOrder, block });
+  await enqueue({ type: 'floor.upsert', entityId: id, payload: { ...f, block, id } });
   return id;
 }
 

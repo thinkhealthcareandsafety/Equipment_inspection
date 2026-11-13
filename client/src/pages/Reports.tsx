@@ -13,6 +13,7 @@ import { sortDocs } from '../components/Documents.tsx';
 import { saveFile } from '../lib/files.ts';
 import { ASSET_STATUS, AssetStatusBadge, Badge, Bar, Button, Card, cx, Empty, EquipmentAvatar, InspectionStatusBadge, QuarterBadge, SearchField, Segmented, Sheet, useToast } from '../components/ui.tsx';
 import { Skeleton } from './Dashboard.tsx';
+import { floorLabel } from '@think/shared';
 
 type View = 'summary' | 'due' | 'oos' | 'defects' | 'done' | 'missing';
 const PERIODS: Period[] = ['quarter', 'last_quarter', 'year', 'all'];
@@ -48,7 +49,7 @@ export function Reports() {
 
   const bById = new Map(data.buildings.map((b) => [b.id, b]));
   const fById = new Map(data.floors.map((f) => [f.id, f]));
-  const floorName = (id: string) => (id === '__none' ? 'Unassigned floor' : fById.get(id)?.name ?? '');
+  const floorName = (id: string) => (id === '__none' ? 'Unassigned floor' : floorLabel(fById.get(id)));
   const k = report.kpis;
   const place = floorId ? `${bById.get(buildingId)?.name} · ${floorName(floorId)}` : buildingId ? `${bById.get(buildingId)?.name}, ${bById.get(buildingId)?.city}` : city || 'All sites';
   const done = [...report.inspections].sort((a, b) => b.header.inspectionDate.localeCompare(a.header.inspectionDate));

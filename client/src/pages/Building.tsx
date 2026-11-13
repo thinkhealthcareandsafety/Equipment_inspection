@@ -18,6 +18,8 @@ import { Skeleton } from './Dashboard.tsx';
 import { rememberSite, textMatches } from '../lib/search.ts';
 import { FloorsSheet } from '../components/FloorTools.tsx';
 import { useDialogs } from '../components/Dialogs.tsx';
+import { compareFloors, floorLabel, siteBlocks } from '@think/shared';
+import { BlockField } from '../components/FloorTools.tsx';
 
 const UNASSIGNED = '__none';
 
@@ -37,7 +39,7 @@ export function BuildingPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [moveOpen, setMoveOpen] = useState(false);
   const [floorsOpen, setFloorsOpen] = useState(false);
-  const [floorEdit, setFloorEdit] = useState<{ id?: string; name: string } | null>(null);
+  const [floorEdit, setFloorEdit] = useState<{ id?: string; name: string; block?: string } | null>(null);
   const [printing, setPrinting] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [contacts, setContacts] = useState<{ startNew: boolean } | null>(null);
@@ -53,7 +55,7 @@ export function BuildingPage() {
       db.documents.where('buildingId').equals(buildingId).toArray(),
     ]);
     const client = building ? await db.clients.get(building.clientId) : undefined;
-    return { building, client, visits, documents: documents.map(({ blob: _b, ...d }) => d), floors: floors.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, undefined, { numeric: true })), locations,
+    return { building, client, visits, documents: documents.map(({ blob: _b, ...d }) => d), floors: floors.sort(compareFloors), locations,
       assets: assets.filter((a) => a.status !== 'removed') };
   }, [buildingId]);
 
@@ -75,7 +77,8 @@ export function BuildingPage() {
   const { building, floors, locations, assets } = data;
   const staff = can.manageSites(user.role);
   const unassigned = assets.filter((a) => !a.floorId).length;
-  const floorName = (id: string | null) => floors.find((f) => f.id === id)?.name;
+  const floorName = (id: string | null) => floorLabel(floors.find((f) => f.id === id));
+  const blocks = siteBlocks(floors);
   const locName = (id: string | null) => locations.find((l) => l.id === id)?.name;
   const types = [...new Set(assets.map((a) => a.equipmentType))];
   const quarter = quarterOf();
@@ -101,7 +104,7 @@ export function BuildingPage() {
       <PageHeader back="/sites" title={building.name}
         subtitle={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {data.client?.name && <span className="rounded-[7px] bg-ink-950 px-2 py-0.5 text-[13px] font-bold tracking-[0.02em] text-white">{data.client.name}</span>}
-          <span>{building.city} · {assets.length} units · {floors.length} floor{floors.length === 1 ? '' : 's'} recorded{building.notes ? ` · ${building.notes}` : ''}</span>
+          <span>{building.city} · {assets.length} units · {blocks.length > 1 ? `${blocks.length} buildings · ` : ''}{floors.length} floor{floors.length === 1 ? '' : 's'} recorded{building.notes ? ` · ${building.notes}` : ''}</span>
         </span>}
         actions={<>
           <Button icon={<Printer className="h-4 w-4" />} disabled={printing} title="A4 sheets of 21 QR stickers for every unit shown below"
@@ -166,15 +169,15 @@ export function BuildingPage() {
         <Card className="mb-4 flex flex-wrap items-center gap-3 p-4">
           <Layers className="h-5 w-5 text-brand-600" />
           <div className="flex-1">
-            <div className="font-medium">{currentFloor.name}</div>
+            <div className="font-medium">{floorLabel(currentFloor)}</div>
             <div className="text-sm text-slate-500">{locations.filter((l) => l.floorId === currentFloor.id).map((l) => l.name).join(' · ') || 'No locations yet'}</div>
           </div>
           {staff && <>
             <Button size="sm" icon={<MapPin className="h-4 w-4" />} onClick={async () => {
-              const name = await dialogs.prompt(`Name the location on ${currentFloor.name}.`, { title: 'Add location', placeholder: 'e.g. Lift lobby, Reception, Fire exit 2', confirmLabel: 'Add location' });
+              const name = await dialogs.prompt(`Name the location on ${floorLabel(currentFloor)}.`, { title: 'Add location', placeholder: 'e.g. Lift lobby, Reception, Fire exit 2', confirmLabel: 'Add location' });
               if (name?.trim()) { await upsertLocation({ floorId: currentFloor.id, buildingId, clientId: building.clientId, name: name.trim() }); toast('Location added'); }
             }}>Add location</Button>
-            <Button size="sm" variant="ghost" icon={<Pencil className="h-4 w-4" />} onClick={() => setFloorEdit({ id: currentFloor.id, name: currentFloor.name })}>Rename</Button>
+            <Button size="sm" variant="ghost" icon={<Pencil className="h-4 w-4" />} onClick={() => setFloorEdit({ id: currentFloor.id, name: currentFloor.name, block: currentFloor.block ?? '' })}>Edit</Button>
           </>}
         </Card>
       )}
@@ -203,12 +206,12 @@ export function BuildingPage() {
           </div>
           <div className="min-w-0 sm:w-48">
             <Select ariaLabel="Floor" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={floorSel} onChange={setFloor}
-              options={[{ value: '', label: <>All floors</>, short: <>Floors</>, text: 'All floors' }, ...floors.map((f) => ({ value: f.id, label: `${f.name} · ${assets.filter((a) => a.floorId === f.id).length}`, text: f.name })),
+              options={[{ value: '', label: <>All floors</>, short: <>Floors</>, text: 'All floors' }, ...floors.map((f) => ({ value: f.id, label: `${floorLabel(f)} · ${assets.filter((a) => a.floorId === f.id).length}`, short: <>{floorLabel(f)}</>, text: floorLabel(f) })),
                 ...(unassigned ? [{ value: UNASSIGNED, label: `No floor yet · ${unassigned}`, text: 'No floor yet' }] : [])]}
               footer={staff ? (close) => (
                 <div className="flex">
                   <button type="button" onClick={() => { close(); setFloorsOpen(true); }} className="flex min-h-[44px] flex-1 items-center gap-2 rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Layers className="h-4 w-4" />Add floors</button>
-                  <button type="button" onClick={() => { close(); setFloorEdit({ name: '' }); }} className="flex min-h-[44px] flex-1 items-center gap-2 rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Plus className="h-4 w-4" />One floor</button>
+                  <button type="button" onClick={() => { close(); setFloorEdit({ name: '', block: blocks.length === 1 ? blocks[0] : '' }); }} className="flex min-h-[44px] flex-1 items-center gap-2 rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Plus className="h-4 w-4" />One floor</button>
                 </div>
               ) : undefined} />
           </div>
@@ -281,7 +284,7 @@ export function BuildingPage() {
       {contacts && <ContactsSheet open onClose={() => setContacts(null)} building={building} startNew={contacts.startNew} />}
       {po && <PurchaseOrderSheet open onClose={() => setPo(null)} building={building} docs={data.documents} startNew={po.startNew} />}
       <FloorsSheet open={floorsOpen} onClose={() => setFloorsOpen(false)} building={{ id: buildingId, clientId: building.clientId }} floors={floors} />
-      <Sheet open={!!floorEdit} onClose={() => setFloorEdit(null)} title={floorEdit?.id ? 'Rename floor' : 'Add floor'} footer={<>
+      <Sheet open={!!floorEdit} onClose={() => setFloorEdit(null)} title={floorEdit?.id ? 'Edit floor' : 'Add floor'} footer={<>
         {floorEdit?.id && <Button variant="ghost" className="text-rose-600" icon={<Trash2 className="h-4 w-4" />} onClick={async () => {
           if (assets.some((a) => a.floorId === floorEdit.id)) { toast('Move the assets off this floor first', 'err'); return; }
           const f = floors.find((x) => x.id === floorEdit.id)!;
@@ -289,13 +292,16 @@ export function BuildingPage() {
         }}>Delete</Button>}
         <Button variant="primary" className="flex-1" disabled={!floorEdit?.name.trim()} onClick={async () => {
           const existing = floors.find((x) => x.id === floorEdit!.id);
-          const id = await upsertFloor({ id: floorEdit!.id, buildingId, clientId: building.clientId, name: floorEdit!.name.trim(), sortOrder: existing?.sortOrder ?? floorOrder(floorEdit!.name) });
+          const id = await upsertFloor({ id: floorEdit!.id, buildingId, clientId: building.clientId, name: floorEdit!.name.trim(), block: floorEdit!.block ?? '', sortOrder: existing?.sortOrder ?? floorOrder(floorEdit!.name) });
           setFloor(id); setFloorEdit(null); toast('Floor saved');
         }}>Save</Button>
       </>}>
-        <Field label="Floor name" hint="Use the name inspectors see on site, e.g. Ground Floor, 10th Floor, Basement 2, Terrace.">
-          <input autoFocus className="input" value={floorEdit?.name ?? ''} onChange={(e) => setFloorEdit((f) => f && { ...f, name: e.target.value })} />
-        </Field>
+        <div className="space-y-4">
+          <BlockField value={floorEdit?.block ?? ''} blocks={blocks} onChange={(v) => setFloorEdit((f) => f && { ...f, block: v })} />
+          <Field label="Floor name" hint="Use the name inspectors see on site, e.g. Ground Floor, 10th Floor, Basement 2, Terrace.">
+            <input autoFocus className="input" value={floorEdit?.name ?? ''} onChange={(e) => setFloorEdit((f) => f && { ...f, name: e.target.value })} />
+          </Field>
+        </div>
       </Sheet>
     </>
   );
@@ -310,7 +316,7 @@ function floorOrder(name: string) {
 }
 
 function MoveSheet({ open, onClose, floors, locations, onMove }: {
-  open: boolean; onClose: () => void; floors: { id: string; name: string }[]; locations: { id: string; floorId: string; name: string }[];
+  open: boolean; onClose: () => void; floors: { id: string; name: string; block?: string | null }[]; locations: { id: string; floorId: string; name: string }[];
   onMove: (floorId: string | null, locationId: string | null) => void;
 }) {
   const [floorId, setFloorId] = useState('');
@@ -320,7 +326,7 @@ function MoveSheet({ open, onClose, floors, locations, onMove }: {
       <div className="space-y-4">
         <Field label="Floor">
           <Select value={floorId} onChange={(v) => { setFloorId(v); setLocId(''); }} placeholder="Choose a floor" ariaLabel="Floor"
-            options={[...floors.map((f) => ({ value: f.id, label: f.name, text: f.name })), { value: UNASSIGNED, label: 'Unassigned', text: 'Unassigned' }]} />
+            options={[...floors.map((f) => ({ value: f.id, label: floorLabel(f), text: floorLabel(f) })), { value: UNASSIGNED, label: 'Unassigned', text: 'Unassigned' }]} />
         </Field>
         {floorId && floorId !== UNASSIGNED && (
           <Field label="Location (optional)">

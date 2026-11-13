@@ -176,10 +176,10 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
     case 'floor.upsert': {
       const b = (await q.query<{ client_id: string }>('SELECT client_id FROM buildings WHERE id = $1', [p.buildingId])).rows[0];
       if (!b) throw new OpError('not_found', 'Building not found');
-      await q.query(`INSERT INTO floors (id, building_id, client_id, name, sort_order, deleted) VALUES ($1,$2,$3,$4,$5,$6)
-        ON CONFLICT (id) DO UPDATE SET name = $4, sort_order = $5, deleted = $6, seq = nextval('change_seq')`,
-        [p.id, p.buildingId, b.client_id, String(p.name).trim(), p.sortOrder ?? 0, !!p.deleted]);
-      await audit(q, { user: u, action: p.deleted ? 'floor.delete' : 'floor.upsert', entityType: 'floor', entityId: p.id, clientId: b.client_id, changes: { name: p.name }, ...meta });
+      await q.query(`INSERT INTO floors (id, building_id, client_id, name, sort_order, deleted, block) VALUES ($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT (id) DO UPDATE SET name = $4, sort_order = $5, deleted = $6, block = $7, seq = nextval('change_seq')`,
+        [p.id, p.buildingId, b.client_id, String(p.name).trim(), p.sortOrder ?? 0, !!p.deleted, clip(p.block, 40) || null]);
+      await audit(q, { user: u, action: p.deleted ? 'floor.delete' : 'floor.upsert', entityType: 'floor', entityId: p.id, clientId: b.client_id, changes: { name: p.name, block: p.block ?? null }, ...meta });
       return { id: p.id };
     }
 

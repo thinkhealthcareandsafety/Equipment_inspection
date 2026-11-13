@@ -27,6 +27,7 @@ import { FloorsSheet } from '../components/FloorTools.tsx';
 import { PersonPicker, PhotoStrip, SignaturePad } from '../components/Inputs.tsx';
 import { Badge, Button, Card, cx, Empty, EquipmentAvatar, Field, haptic, InspectionStatusBadge, Segmented, Sheet, useToast } from '../components/ui.tsx';
 import { DateField, Suggestions } from '../components/Pickers.tsx';
+import { compareFloors, floorLabel } from '@think/shared';
 
 /** Plain words instead of the paper form's codes. The stored values (and the certificate) keep P / F / M / NA / RECT. */
 const STATUS_WORD: Record<CheckStatus, string> = { P: 'OK', F: 'Problem', M: 'Service', NA: 'N/A', RECT: 'Fixed' };
@@ -240,12 +241,12 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
               <div className="mt-3 flex items-center gap-2">
                 <span className="shrink-0 text-xs font-medium text-slate-500">Floor</span>
                 <div className="scrollbar-none flex min-w-0 flex-1 items-center gap-2 overflow-x-auto" aria-label="Floor">
-                {[...floors].sort((a, b) => a.sortOrder - b.sortOrder).map((f) => (
+                {[...floors].sort(compareFloors).map((f) => (
                   <button key={f.id} type="button" onClick={async () => {
                     await updateAsset(asset, { floorId: f.id, locationId: null });
-                    update((d) => ({ ...d, header: { ...d.header, siteLocationDepartment: f.name } }));
+                    update((d) => ({ ...d, header: { ...d.header, siteLocationDepartment: floorLabel(f) } }));
                   }} className={cx('h-8 shrink-0 rounded-full px-3 text-sm font-medium ring-1 ring-inset transition',
-                    asset.floorId === f.id ? 'bg-ink-950 text-white ring-ink-950' : 'bg-white text-slate-600 ring-slate-200 hover:ring-slate-300')}>{f.name}</button>
+                    asset.floorId === f.id ? 'bg-ink-950 text-white ring-ink-950' : 'bg-white text-slate-600 ring-slate-200 hover:ring-slate-300')}>{floorLabel(f)}</button>
                 ))}
                 <button type="button" onClick={() => setFloorsOpen(true)} className="h-8 shrink-0 rounded-full px-3 text-sm font-medium text-brand-700 ring-1 ring-inset ring-brand-200 hover:bg-brand-50">
                   {floors.length ? '+ Add' : '+ Add floors'}</button>

@@ -12,6 +12,7 @@ import {
 } from '@think/shared';
 import type { Report } from './reports.ts';
 import { GROUP_LABELS, type GroupBy } from './reports.ts';
+import { floorLabel } from '@think/shared';
 
 const INK: [number, number, number] = [17, 24, 39];
 const MUTED: [number, number, number] = [100, 108, 120];
@@ -465,7 +466,7 @@ export function summaryReport(r: Report, opts: { title: string; filters: string[
   doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(...INK); doc.text(`Open defects (${r.defects.length})`, MX, y); y += 3;
   if (r.defects.length) {
     y = table(doc, y, [{ title: 'Asset', w: 32 }, { title: 'Site / floor', w: 38 }, { title: 'Check', w: 48 }, { title: 'Remark', w: 38 }, { title: 'Raised', w: CW - 156 }],
-      r.defects.map((d) => [d.asset.assetTag, `${d.building?.name ?? ''}${d.floor ? ` · ${d.floor.name}` : ''}`,
+      r.defects.map((d) => [d.asset.assetTag, `${d.building?.name ?? ''}${d.floor ? ` · ${floorLabel(d.floor)}` : ''}`,
         `${d.checkNo === 'TEST' ? 'Load test' : `#${d.checkNo}`} ${d.label}${d.safetyCritical ? ' (critical)' : ''}`, d.remark, formatDate(d.raisedAt)]),
       { color: (ri, ci) => (ci === 2 && r.defects[ri].safetyCritical ? RED : null) });
   } else { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text('No open defects.', MX, y + 5); y += 8; }

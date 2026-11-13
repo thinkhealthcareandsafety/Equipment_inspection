@@ -14,6 +14,7 @@ import { downloadInspectionPack } from '../lib/exportPack.ts';
 import { AssetStatusBadge, Badge, Button, Card, Empty, EquipmentAvatar, Field, InspectionStatusBadge, PageHeader, QuarterBadge, Sheet, useToast } from '../components/ui.tsx';
 import { DateField, Select, Suggestions } from '../components/Pickers.tsx';
 import { Skeleton } from './Dashboard.tsx';
+import { compareFloors, floorLabel } from '@think/shared';
 
 export function AssetPage() {
   const { assetId = '' } = useParams();
@@ -102,7 +103,7 @@ export function AssetPage() {
               <Item k="Manufacturer / Brand" v={asset.manufacturer ?? (asset.candidateMakes.length ? `One of: ${asset.candidateMakes.join(', ')}` : null)} />
               <Item k="Model" v={asset.model} />
               <Item k="Serial number" v={asset.serialNumber} />
-              <Item k="Floor" v={floor?.name} />
+              <Item k="Floor" v={floorLabel(floor) || undefined} />
               <Item k="Location" v={location?.name} />
               <Item k="Installed / purchased" v={asset.installDate ? `${formatDate(asset.installDate)}${asset.installDateEstimated ? ' (estimated)' : ''}` : null} />
               <Item k="Last inspected" v={formatDate(asset.lastInspectionDate)} />
@@ -195,7 +196,7 @@ function Item({ k, v }: { k: string; v: string | null | undefined }) {
   return <div><dt className="text-xs text-slate-500">{k}</dt><dd className={v ? 'mt-0.5 font-medium' : 'mt-0.5 font-medium text-amber-700'}>{v || 'Missing'}</dd></div>;
 }
 
-function EditAsset({ open, onClose, asset, floors, locations, onSaved }: { open: boolean; onClose: () => void; asset: Asset; floors: { id: string; name: string }[]; locations: { id: string; floorId: string; name: string }[]; onSaved: () => void }) {
+function EditAsset({ open, onClose, asset, floors, locations, onSaved }: { open: boolean; onClose: () => void; asset: Asset; floors: { id: string; name: string; block?: string | null; sortOrder: number }[]; locations: { id: string; floorId: string; name: string }[]; onSaved: () => void }) {
   const [f, setF] = useState({ serialNumber: asset.serialNumber ?? '', manufacturer: asset.manufacturer ?? '', model: asset.model ?? '', installDate: asset.installDate ?? '', floorId: asset.floorId ?? '', locationId: asset.locationId ?? '' });
   return (
     <Sheet open={open} onClose={onClose} title="Edit equipment details" footer={<Button variant="primary" className="flex-1" onClick={async () => {
@@ -211,7 +212,7 @@ function EditAsset({ open, onClose, asset, floors, locations, onSaved }: { open:
         <Field label="Model"><input className="input" value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} /></Field>
         <Field label="Date of installation / purchase"><DateField clearable max={todayISO()} placeholder="Not recorded" value={f.installDate} onChange={(v) => setF({ ...f, installDate: v })} ariaLabel="Date of installation or purchase" /></Field>
         <Field label="Floor"><Select value={f.floorId} onChange={(v) => setF({ ...f, floorId: v, locationId: '' })} ariaLabel="Floor"
-          options={[{ value: '', label: 'Unassigned', text: 'Unassigned' }, ...floors.map((x) => ({ value: x.id, label: x.name, text: x.name }))]} /></Field>
+          options={[{ value: '', label: 'Unassigned', text: 'Unassigned' }, ...[...floors].sort(compareFloors).map((x) => ({ value: x.id, label: floorLabel(x), text: floorLabel(x) }))]} /></Field>
         <Field label="Location"><Select value={f.locationId} disabled={!f.floorId} onChange={(v) => setF({ ...f, locationId: v })} ariaLabel="Location" placeholder={f.floorId ? 'No specific location' : 'Choose a floor first'}
           options={[{ value: '', label: 'No specific location', text: 'No specific location' }, ...locations.filter((l) => l.floorId === f.floorId).map((x) => ({ value: x.id, label: x.name, text: x.name }))]} /></Field>
       </div>

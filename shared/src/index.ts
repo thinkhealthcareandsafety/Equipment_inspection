@@ -7,3 +7,4 @@ export * from './importer.ts';
 export * from './ids.ts';
 export * from './geo.ts';
 export * from './people.ts';
+export * from './floors.ts';

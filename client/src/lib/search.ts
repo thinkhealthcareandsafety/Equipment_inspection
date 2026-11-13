@@ -8,6 +8,7 @@
  *  - Best match first: exact tag, then tag words, then site, then the rest.
  */
 import { EQUIPMENT_LABELS, type Asset, type Building, type Floor, type Location } from '@think/shared';
+import { floorLabel } from '@think/shared';
 
 /** Lower-case words, accents removed, letters and digits split ("wc004" -> "wc", "004"). */
 export function words(s: string | null | undefined): string[] {
@@ -122,7 +123,7 @@ export function buildIndex(data: { buildings: Building[]; assets: Asset[]; floor
           { words: [...city, ...aliasWords(city)], weight: 1 },
           { words: [...words(a.manufacturer), ...words(a.model), ...a.candidateMakes.flatMap(words)], weight: 1.1 },
           { words: words(a.serialNumber), weight: 2 },
-          { words: [...words(a.floorId ? fById.get(a.floorId)?.name : ''), ...words(a.locationId ? lById.get(a.locationId)?.name : '')], weight: 1 },
+          { words: [...words(a.floorId ? floorLabel(fById.get(a.floorId)) : ''), ...words(a.locationId ? lById.get(a.locationId)?.name : '')], weight: 1 },
         ],
       };
     }),

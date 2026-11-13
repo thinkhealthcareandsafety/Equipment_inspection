@@ -181,6 +181,7 @@ CREATE INDEX IF NOT EXISTS visits_seq ON visits(seq);
 
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS contacts jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS geo jsonb;
+ALTER TABLE floors ADD COLUMN IF NOT EXISTS block text;
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS placement text;
 
 CREATE TABLE IF NOT EXISTS documents (
