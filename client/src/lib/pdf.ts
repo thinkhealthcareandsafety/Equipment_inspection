@@ -94,6 +94,9 @@ export interface PackContext { asset?: Asset; building?: Building; client?: Clie
 
 function verdict(t: ChecklistTemplate, insp: Inspection) {
   const d = deriveResult(t, insp.checks, insp.functionalTest);
+  const why = insp.result.overallReason?.trim();
+  if (insp.result.overall === 'fail' && !d.outOfService) return { label: 'NOT FIT FOR USE', note: `Marked not fit for use by the inspector${why ? `: ${why}` : ''}`.slice(0, 110), color: RED };
+  if (insp.result.overall === 'pass' && d.outOfService) return { label: 'FIT FOR USE — RE-TEST REQUIRED', note: `Passed by the inspector${why ? `: ${why}` : ''}`.slice(0, 110), color: AMBER };
   if (d.outOfService) return { label: 'NOT FIT FOR USE — OUT OF SERVICE', note: 'Safety-critical defect. Remove from use until a re-test passes.', color: RED };
   if (insp.result.retestRequired) return { label: 'FIT FOR USE — RE-TEST REQUIRED', note: `Non-critical defect recorded. Re-test within ${t.retestWithinDays} days.`, color: AMBER };
   if (d.rectifiedChecks.length) return { label: 'FIT FOR USE — DEFECTS RECTIFIED', note: 'Defects were rectified on site at the time of inspection.', color: GREEN };

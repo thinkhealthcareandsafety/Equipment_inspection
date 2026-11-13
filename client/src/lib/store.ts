@@ -10,6 +10,7 @@ import { getSession } from './api.ts';
 import { compressImage } from './image.ts';
 import { enqueue } from './sync.ts';
 import { floorLabel } from '@think/shared';
+import type { DataFlag } from '@think/shared';
 
 export async function templateFor(id: EquipmentType): Promise<ChecklistTemplate> {
   const all = await db.templates.where('id').equals(id).toArray();
@@ -65,7 +66,7 @@ export async function createInspection(asset: Asset, user: User, opts: { kind?: 
     },
     checks: emptyChecks(t),
     functionalTest: emptyFunctionalTest(),
-    result: { allPassed: false, defectsIdentified: false, retestRequired: false, retestManual: false, correctiveActionRef: '' },
+    result: { allPassed: false, defectsIdentified: false, retestRequired: false, retestManual: false, correctiveActionRef: '', overall: null, overallReason: '' },
     technicianSignature: null, reviewerSignature: null, reviewerComment: '',
     createdBy: user.id, createdAt: now, updatedAt: now, rev: 0,
     events: [{ at: now, by: user.id, byName: user.name, action: opts.kind === 'retest' ? 'retest.start' : 'create', offline: !navigator.onLine }],
@@ -263,6 +264,67 @@ export async function saveSiteLocation(building: Building, input: SiteLocationIn
   await enqueue({ type: 'building.location', entityId: building.id, payload: {
     id: building.id, mapsUrl: mapsUrl || null, address, placement, query: geo?.query ?? '', lat: geo?.lat ?? null, lng: geo?.lng ?? null, exact: geo?.exact ?? false, geo,
   } }, true);
+}
+
+/**
+ * Cancels a signed inspection made by mistake. The PIN is the app access code, typed again now.
+ * The unit goes back to its previous signed inspection (or to never inspected) straight away on this
+ * device; the server does the same and its answer replaces this.
+ */
+export async function voidInspection(insp: Inspection, reason: string, pin: string) {
+  if (pin.trim() !== (getSession()?.token ?? '')) throw new Error('That PIN is not right');
+  const why = reason.trim();
+  if (why.length < 3) throw new Error('Say why the inspection is cancelled');
+  const now = new Date().toISOString();
+  const user = getSession()?.user;
+  await db.inspections.put({ ...insp, status: 'discarded', updatedAt: now,
+    events: [...(insp.events ?? []), { at: now, by: user?.id ?? '', byName: user?.name ?? '', action: 'void', from: insp.status, to: why }] });
+  const asset = await db.assets.get(insp.assetId);
+  if (asset && asset.lastInspectionId === insp.id) {
+    const prev = (await db.inspections.where('assetId').equals(asset.id)
+      .filter((i) => i.id !== insp.id && (i.status === 'finalized' || i.status === 'submitted')).toArray())
+      .sort((a, b) => b.header.inspectionDate.localeCompare(a.header.inspectionDate) || b.createdAt.localeCompare(a.createdAt))[0];
+    if (prev) {
+      const t = await templateFor(prev.templateId);
+      await db.assets.put({ ...asset, ...assetAfterInspection(t, { ...asset, lastInspectionDate: null, previousMaintenanceDate: prev.header.previousMaintenanceDate || null }, prev) });
+    } else {
+      const replaced = asset.dataFlags.includes('TAKEN_FOR_REPLACEMENT');
+      await db.assets.put({ ...asset, status: replaced ? 'out_of_service' : 'in_service', statusReason: replaced ? 'Inventory notes this unit was taken for replacement' : null,
+        openDefects: [], lastInspectionId: null, lastInspectionDate: null, lastResult: null, nextDueDate: null, previousMaintenanceDate: insp.header.previousMaintenanceDate || null });
+    }
+  }
+  await enqueue({ type: 'inspection.void', entityId: insp.id, payload: { id: insp.id, reason: why, pin: pin.trim() } }, true);
+}
+
+/** Next free asset ID for a type at a site, e.g. JLL-PARA-WC-003, following the site's existing IDs. */
+export function nextAssetTag(siteAssets: Pick<Asset, 'assetTag' | 'equipmentType'>[], type: EquipmentType, siteCode: string, clientCode = 'JLL'): string {
+  const code = type === 'wheelchair' ? 'WC' : type === 'scoop_stretcher' ? 'SS' : 'FS';
+  const sameType = siteAssets.map((a) => a.assetTag.match(new RegExp(`^(.*-)${code}-(\\d+)$`))).filter(Boolean) as RegExpMatchArray[];
+  const anyTag = siteAssets.map((a) => a.assetTag.match(/^(.*-)(?:WC|SS|FS|ST)-\d+$/)).find(Boolean);
+  const prefix = sameType[0]?.[1] ?? anyTag?.[1] ?? `${clientCode}-${siteCode}-`;
+  const width = sameType[0]?.[2].length ?? 3;
+  const n = Math.max(0, ...sameType.map((m) => Number(m[2]))) + 1;
+  return `${prefix}${code}-${String(n).padStart(width, '0')}`;
+}
+
+/** Adds a unit the inventory sheet did not have (found on site). */
+export async function createAsset(input: { buildingId: string; clientId: string; equipmentType: EquipmentType; assetTag: string;
+  manufacturer: string; model: string; serialNumber: string; floorId: string | null }): Promise<string> {
+  const tag = input.assetTag.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9-]{2,}$/.test(tag)) throw new Error('Check the asset ID: letters, numbers and dashes');
+  if (await db.assets.filter((a) => a.assetTag.toUpperCase() === tag).first()) throw new Error(`${tag} already exists`);
+  const id = uuid();
+  const flags: DataFlag[] = [...(input.serialNumber.trim() ? [] : ['SERIAL_MISSING' as const]), ...(input.manufacturer.trim() ? [] : ['MAKE_UNKNOWN' as const]),
+    ...(input.model.trim() ? [] : ['MODEL_UNKNOWN' as const]), 'AGE_UNKNOWN', ...(input.floorId ? [] : ['FLOOR_UNASSIGNED' as const])];
+  const asset: Asset = { id, clientId: input.clientId, buildingId: input.buildingId, floorId: input.floorId, locationId: null, equipmentType: input.equipmentType,
+    assetTag: tag, serialNumber: input.serialNumber.trim() || null, manufacturer: input.manufacturer.trim() || null, model: input.model.trim() || null,
+    candidateMakes: [], installDate: null, installDateEstimated: false, ageRaw: null, status: 'in_service', statusReason: null, dataFlags: flags,
+    openDefects: [], lastInspectionId: null, lastInspectionDate: null, lastResult: null, nextDueDate: null, previousMaintenanceDate: null,
+    importSource: null, updatedAt: new Date().toISOString() };
+  await db.assets.put(asset);
+  await enqueue({ type: 'asset.create', entityId: id, payload: { id, buildingId: input.buildingId, equipmentType: input.equipmentType, assetTag: tag,
+    manufacturer: asset.manufacturer, model: asset.model, serialNumber: asset.serialNumber, floorId: input.floorId, note: 'Added in the app' } }, true);
+  return id;
 }
 
 /** Prepares a purchase-order file: photos are shrunk to a sharp, readable JPEG; PDFs are kept as they are. */

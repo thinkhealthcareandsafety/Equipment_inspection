@@ -28,6 +28,7 @@ import { PersonPicker, PhotoStrip, SignaturePad } from '../components/Inputs.tsx
 import { Badge, Button, Card, cx, Empty, EquipmentAvatar, Field, haptic, InspectionStatusBadge, Segmented, Sheet, useToast } from '../components/ui.tsx';
 import { DateField, Suggestions } from '../components/Pickers.tsx';
 import { floorLabel } from '@think/shared';
+import { suggestedOverall } from '@think/shared';
 
 /** Plain words instead of the paper form's codes. The stored values (and the certificate) keep P / F / M / NA / RECT. */
 const STATUS_WORD: Record<CheckStatus, string> = { P: 'OK', F: 'Problem', M: 'Service', NA: 'N/A', RECT: 'Fixed' };
@@ -89,21 +90,30 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
   const asset = useLiveQuery(() => db.assets.get(initial.assetId), [initial.assetId]);
   const floors = useLiveQuery(() => db.floors.where('buildingId').equals(initial.buildingId).toArray(), [initial.buildingId]) ?? [];
   const pending = useRef<Inspection | null>(null);
+  const saving = useRef(false);
   const timer = useRef<number>(undefined);
   const editable = canEdit(insp, user.role, user.id);
 
-  // Pick up changes made elsewhere (sync, review) when nothing is unsaved here.
+  // Pick up changes made elsewhere (signed, returned, edited on another device) when nothing is unsaved or saving here.
+  // The server's answer to our own save only bumps the revision: keep what is on screen, take the new rev.
   useEffect(() => {
-    if (stored && !pending.current && (stored.rev !== insp.rev || stored.status !== insp.status)) setInsp(stored);
+    if (!stored || pending.current || saving.current) return;
+    if (stored.status !== insp.status) { setInsp(stored); return; }
+    if (stored.rev === insp.rev) return;
+    const key = (e: Inspection['events'][number]) => `${e.at}|${e.action}|${e.field ?? ''}`;
+    const known = new Set((insp.events ?? []).map(key));
+    const elsewhere = (stored.events ?? []).some((e) => !known.has(key(e)));
+    if (elsewhere) setInsp(stored); else setInsp((cur) => ({ ...cur, rev: stored.rev }));
   }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const flush = useCallback(async () => {
     const doc = pending.current; if (!doc) return;
     pending.current = null; window.clearTimeout(timer.current);
+    saving.current = true;
     try {
       const savedDoc = await saveInspection(doc, user);
-      if (!pending.current) setInsp((cur) => ({ ...cur, result: savedDoc.result, events: savedDoc.events, functionalTest: savedDoc.functionalTest }));
-    } catch (e) { toast((e as Error).message, 'err'); }
+      if (!pending.current) setInsp((cur) => ({ ...cur, result: { ...savedDoc.result, overall: cur.result.overall, overallReason: cur.result.overallReason }, events: savedDoc.events, functionalTest: savedDoc.functionalTest }));
+    } catch (e) { toast((e as Error).message, 'err'); } finally { saving.current = false; }
     setSaved('saved');
   }, [user, toast]);
   useEffect(() => () => { void flush(); }, [flush]);
@@ -227,7 +237,7 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
       {insp.status === 'submitted' && can.review(user.role) && <ReviewPanel insp={insp} />}
 
       {paper || !editable ? <PaperView insp={insp} template={t} /> : (
-        <div className="space-y-4 pb-28">
+        <div className="space-y-4 pb-48 lg:pb-32">
           {/* Details — pre-filled, folded */}
           <Card id="sec-details" className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
@@ -320,7 +330,9 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
           {/* Result — automatic */}
           {derived.complete && (
             <Card id="sec-result" className="p-4 sm:p-5">
-              <Verdict derived={derived} retest={insp.result.retestRequired} />
+              <OverallChoice derived={derived} result={insp.result} error={err('result.overall') ?? err('result.overallReason')}
+                onChange={(patch) => update((d) => ({ ...d, result: { ...d.result, ...patch } }))} />
+              <div className="mt-4"><Verdict derived={derived} retest={insp.result.retestRequired} overall={insp.result.overall ?? null} /></div>
               <div className="mt-3 flex flex-wrap gap-2 text-xs">
                 <Tick on={insp.result.allPassed} label={RESULT_LABELS.allPassed} />
                 <Tick on={insp.result.defectsIdentified} label={RESULT_LABELS.defectsIdentified} />
@@ -340,8 +352,8 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
 
       {/* One action at the bottom */}
       {editable && !paper && (
-        <div className="fixed inset-x-0 bottom-16 z-20 bg-gradient-to-t from-canvas via-canvas/85 to-transparent px-4 pt-8 lg:bottom-0 lg:pl-[264px]">
-          <div className="safe-bottom mx-auto max-w-3xl pb-2 pt-2 lg:pb-5">
+        <div className="pointer-events-none fixed inset-x-0 bottom-16 z-20 bg-gradient-to-t from-canvas via-canvas/85 to-transparent px-4 pt-8 lg:bottom-0 lg:pl-[264px]">
+          <div className="safe-bottom pointer-events-auto mx-auto max-w-3xl pb-2 pt-2 lg:pb-5">
             {errors.length > 0
               ? <Button size="lg" variant="dark" className="w-full shadow-lift" onClick={jumpToFirstError}>{errors.length} item{errors.length > 1 ? 's' : ''} left — show next<ArrowRight className="h-4 w-4" /></Button>
               : <Button size="lg" variant="primary" className="w-full shadow-lift" icon={<PenLine className="h-5 w-5" />} onClick={() => setSignOpen(true)}>Sign &amp; submit</Button>}
@@ -517,7 +529,46 @@ function Tick({ on, label }: { on: boolean; label: string }) {
   return <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ring-inset', on ? 'bg-ink-950 text-white ring-ink-950' : 'text-slate-400 ring-slate-200')}>{on && <Check className="h-3 w-3" />}{label}</span>;
 }
 
-function Verdict({ derived, retest }: { derived: ReturnType<typeof deriveResult>; retest: boolean }) {
+/** The inspector's final call. The app suggests it from the checks; choosing the other way needs a reason. */
+function OverallChoice({ derived, result, onChange, error }: {
+  derived: ReturnType<typeof deriveResult>; result: Inspection['result']; error?: string;
+  onChange: (patch: Partial<Inspection['result']>) => void;
+}) {
+  const suggested = suggestedOverall(derived);
+  const pick = result.overall ?? null;
+  const btn = (v: 'pass' | 'fail') => {
+    const on = pick === v;
+    return (
+      <button type="button" aria-pressed={on} data-overall={v} onClick={() => { haptic(); onChange({ overall: v }); }}
+        className={cx('relative flex flex-col items-center justify-center rounded-[16px] px-3 pb-3 pt-7 text-center transition duration-150 active:scale-[.98]',
+          on ? (v === 'pass' ? 'bg-emerald-600 text-white shadow-[0_8px_20px_-10px_rgb(5_150_105/0.8)]' : 'bg-rose-600 text-white shadow-[0_8px_20px_-10px_rgb(225_29_72/0.8)]')
+            : 'bg-black/[.05] text-slate-800 hover:bg-black/[.08]')}>
+        <span className="flex items-center gap-1.5 text-[19px] font-bold">{v === 'pass' ? <Check className="h-5 w-5" strokeWidth={2.8} /> : <X className="h-5 w-5" strokeWidth={2.8} />}{v === 'pass' ? 'Pass' : 'Fail'}</span>
+        <span className={cx('text-[13px] font-medium', on ? 'text-white/85' : 'text-slate-500')}>{v === 'pass' ? 'Fit for use' : 'Not fit for use'}</span>
+        {suggested === v && <span className={cx('absolute left-1/2 top-2 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-px text-[10.5px] font-bold uppercase tracking-[0.04em]', on ? 'bg-white/20 text-white' : 'bg-slate-500/[.12] text-slate-600')}>Suggested</span>}
+      </button>
+    );
+  };
+  return (
+    <div data-final-result>
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="text-[17px] font-semibold">Final result</span>
+        <span className="text-[13px] text-slate-500">Your decision. The checks suggest <b className="text-slate-700">{suggested === 'pass' ? 'Pass' : 'Fail'}</b>.</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2">{btn('pass')}{btn('fail')}</div>
+      {pick && pick !== suggested && (
+        <input className={cx('input mt-2', error && !result.overallReason?.trim() && 'input-error')} value={result.overallReason ?? ''} maxLength={200}
+          onChange={(e) => onChange({ overallReason: e.target.value })} aria-label="Reason for the final result"
+          placeholder={pick === 'pass' ? 'Why is it fit for use despite the failed check? (required)' : 'Why is it not fit for use? (required)'} />
+      )}
+      {error && <div className="mt-1.5 text-xs font-medium text-rose-600">{error}</div>}
+    </div>
+  );
+}
+
+function Verdict({ derived, retest, overall }: { derived: ReturnType<typeof deriveResult>; retest: boolean; overall: 'pass' | 'fail' | null }) {
+  if (overall === 'fail' && !derived.outOfService) return <div className="rounded-xl bg-rose-600 px-4 py-3 text-center font-semibold text-white">Not fit for use — marked by the inspector</div>;
+  if (overall === 'pass' && derived.outOfService) return <div className="rounded-xl bg-amber-500 px-4 py-3 text-center font-semibold text-white">Fit for use — re-test required</div>;
   const [label, cls] = derived.outOfService ? ['Not fit for use — out of service', 'bg-rose-600'] : retest ? ['Fit for use — re-test required', 'bg-amber-500']
     : derived.defectsIdentified ? ['Fit for use — defects rectified', 'bg-emerald-600'] : derived.maintenanceChecks.length ? ['Fit for use — maintenance advised', 'bg-sky-600'] : ['Fit for use', 'bg-emerald-600'];
   return <div className={cx('rounded-xl px-4 py-3 text-center font-semibold text-white', cls)}>{label}</div>;

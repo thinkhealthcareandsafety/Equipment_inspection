@@ -19,7 +19,8 @@ import { rememberSite, textMatches } from '../lib/search.ts';
 import { FloorsSheet } from '../components/FloorTools.tsx';
 import { useDialogs } from '../components/Dialogs.tsx';
 import { blockLabel, compareFloors, floorLabel, siteBlocks } from '@think/shared';
-import { BlockField, BuildingsSheet } from '../components/FloorTools.tsx';
+import { BlockField, BuildingsSheet, normalizeFloor } from '../components/FloorTools.tsx';
+import { AddUnitSheet } from '../components/UnitTools.tsx';
 
 const UNASSIGNED = '__none';
 
@@ -34,6 +35,7 @@ export function BuildingPage() {
   const floorSel = params.get('floor') ?? '';
   const blockSel = params.get('block') ?? '';
   const [buildingsOpen, setBuildingsOpen] = useState(false);
+  const [addUnit, setAddUnit] = useState(false);
   const [type, setType] = useState<EquipmentType | ''>('');
   const [due, setDue] = useState('');
   const [q, setQ] = useState('');
@@ -112,6 +114,7 @@ export function BuildingPage() {
           <span>{building.city} · {assets.length} units · {blocks.length > 1 ? `${blocks.length} buildings · ` : ''}{floors.length} floor{floors.length === 1 ? '' : 's'} recorded{building.notes ? ` · ${building.notes}` : ''}</span>
         </span>}
         actions={<>
+          {staff && <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAddUnit(true)} data-add-unit>Add unit</Button>}
           {staff && <Button icon={<Building2 className="h-4 w-4" />} onClick={() => setBuildingsOpen(true)} data-buildings-button>Buildings{blocks.length > 1 ? ` · ${blocks.length}` : ''}</Button>}
           <Button icon={<Printer className="h-4 w-4" />} disabled={printing} title="A4 sheets of 21 QR stickers for every unit shown below"
             onClick={async () => { setPrinting(true); try { await downloadQrLabels(visible.length ? visible : assets, building, visible.length && visible.length < assets.length ? `${building.name} QR labels (${visible.length} selected).pdf` : undefined); } catch (e) { toast((e as Error).message, 'err'); } finally { setPrinting(false); } }}>
@@ -225,9 +228,9 @@ export function BuildingPage() {
               options={[{ value: '', label: <>All floors</>, short: <>Floors</>, text: 'All floors' }, ...floors.filter((f) => !blockSel || (f.block ?? '').trim() === blockSel).map((f) => ({ value: f.id, label: `${blockSel ? f.name : floorLabel(f)} · ${assets.filter((a) => a.floorId === f.id).length}`, short: <>{blockSel ? f.name : floorLabel(f)}</>, text: floorLabel(f) })),
                 ...(unassigned ? [{ value: UNASSIGNED, label: `No floor yet · ${unassigned}`, text: 'No floor yet' }] : [])]}
               footer={staff ? (close) => (
-                <div className="flex">
-                  <button type="button" onClick={() => { close(); setFloorsOpen(true); }} className="flex min-h-[44px] flex-1 items-center gap-2 rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Layers className="h-4 w-4" />Add floors</button>
-                  <button type="button" onClick={() => { close(); setFloorEdit({ name: '', block: blocks.length === 1 ? blocks[0] : '' }); }} className="flex min-h-[44px] flex-1 items-center gap-2 rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Plus className="h-4 w-4" />One floor</button>
+                <div className="flex flex-col">
+                  <button type="button" data-add-one-floor onClick={() => { close(); setFloorEdit({ name: '', block: blockSel || (blocks.length === 1 ? blocks[0] : '') }); }} className="flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Plus className="h-4 w-4" />Add a floor</button>
+                  <button type="button" onClick={() => { close(); setFloorsOpen(true); }} className="flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-[10px] px-3 text-[14px] font-medium text-slate-600 hover:bg-black/[.05]"><Layers className="h-4 w-4" />Add many floors</button>
                 </div>
               ) : undefined} />
           </div>
@@ -299,6 +302,7 @@ export function BuildingPage() {
       <ScheduleSheet open={planOpen} onClose={() => setPlanOpen(false)} building={building} visit={visit} left={kp.todo} />
       {contacts && <ContactsSheet open onClose={() => setContacts(null)} building={building} startNew={contacts.startNew} />}
       {po && <PurchaseOrderSheet open onClose={() => setPo(null)} building={building} docs={data.documents} startNew={po.startNew} />}
+      <AddUnitSheet open={addUnit} onClose={() => setAddUnit(false)} site={building} clientCode={data.client?.code} assets={assets} floors={floors} />
       <BuildingsSheet open={buildingsOpen} onClose={() => setBuildingsOpen(false)} site={building} floors={floors} assets={assets} />
       <FloorsSheet open={floorsOpen} onClose={() => setFloorsOpen(false)} building={{ id: buildingId, clientId: building.clientId }} floors={floors} />
       <Sheet open={!!floorEdit} onClose={() => setFloorEdit(null)} title={floorEdit?.id ? 'Edit floor' : 'Add floor'} footer={<>
@@ -309,13 +313,17 @@ export function BuildingPage() {
         }}>Delete</Button>}
         <Button variant="primary" className="flex-1" disabled={!floorEdit?.name.trim()} onClick={async () => {
           const existing = floors.find((x) => x.id === floorEdit!.id);
-          const id = await upsertFloor({ id: floorEdit!.id, buildingId, clientId: building.clientId, name: floorEdit!.name.trim(), block: floorEdit!.block ?? '', sortOrder: existing?.sortOrder ?? floorOrder(floorEdit!.name) });
-          setFloor(id); setFloorEdit(null); toast('Floor saved');
+          const norm = normalizeFloor(floorEdit!.name) ?? { name: floorEdit!.name.trim(), sortOrder: floorOrder(floorEdit!.name) };
+          const blockNow = (floorEdit!.block ?? '').trim();
+          const same = floors.find((x) => x.id !== floorEdit!.id && x.name.toLowerCase() === norm.name.toLowerCase() && (x.block ?? '').trim().toLowerCase() === blockNow.toLowerCase());
+          if (same) { setFloor(same.id); setFloorEdit(null); toast(`${floorLabel(same)} is already there`); return; }
+          const id = await upsertFloor({ id: floorEdit!.id, buildingId, clientId: building.clientId, name: norm.name, block: blockNow, sortOrder: existing && existing.name === norm.name ? existing.sortOrder : norm.sortOrder });
+          setFloor(id); setFloorEdit(null); toast(`${floorLabel({ name: norm.name, block: blockNow })} saved`);
         }}>Save</Button>
       </>}>
         <div className="space-y-4">
-          <BlockField value={floorEdit?.block ?? ''} blocks={blocks} onChange={(v) => setFloorEdit((f) => f && { ...f, block: v })} />
-          <Field label="Floor name" hint="Use the name inspectors see on site, e.g. Ground Floor, 10th Floor, Basement 2, Terrace.">
+          {(blocks.length > 0 || (floorEdit?.block ?? '') !== '') && <BlockField value={floorEdit?.block ?? ''} blocks={blocks} onChange={(v) => setFloorEdit((f) => f && { ...f, block: v })} />}
+          <Field label="Floor" hint={floorEdit?.name.trim() && normalizeFloor(floorEdit.name) ? `Will be saved as: ${normalizeFloor(floorEdit.name)!.name}` : 'Type 8, G (ground), B1 (basement) or a name like Terrace.'}>
             <input autoFocus className="input" value={floorEdit?.name ?? ''} onChange={(e) => setFloorEdit((f) => f && { ...f, name: e.target.value })} />
           </Field>
         </div>

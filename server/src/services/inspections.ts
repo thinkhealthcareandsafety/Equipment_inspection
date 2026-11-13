@@ -121,3 +121,49 @@ function mergeEvents(a: Inspection['events'], b: Inspection['events']) {
     .filter((e) => { const k = `${e.at}|${e.by}|${e.action}|${e.field ?? ''}`; if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((x, y) => x.at.localeCompare(y.at));
 }
+
+/**
+ * Cancels a signed inspection made by mistake (wrong unit, wrong answers). The record is kept, marked
+ * discarded, with who / when / why in its history and the audit trail. The unit goes back to its
+ * previous signed inspection, or to never inspected, so it can be inspected again this quarter.
+ */
+export async function voidInspection(q: Queryable, user: AuthUser, id: string, reason: string,
+  meta: { deviceId: string | null; clientAt: string | null; offline: boolean }) {
+  const cur = (await q.query('SELECT * FROM inspections WHERE id = $1 FOR UPDATE', [id])).rows[0];
+  if (!cur) throw new OpError('not_found', 'Inspection not found');
+  const insp = toInspection(cur);
+  const assetRow = (await q.query('SELECT * FROM assets WHERE id = $1 FOR UPDATE', [insp.assetId])).rows[0];
+  if (!assetRow) throw new OpError('not_found', 'Asset not found');
+  let asset = toAsset(assetRow);
+  if (insp.status !== 'discarded') {
+    const now = new Date().toISOString();
+    const next: Inspection = { ...insp, status: 'discarded', updatedAt: now,
+      events: [...(insp.events ?? []), { at: now, by: user.id, byName: user.name, action: 'void', from: insp.status, to: reason }] };
+    await q.query(`UPDATE inspections SET status = 'discarded', doc = $2, updated_at = now(), seq = nextval('change_seq') WHERE id = $1`, [id, JSON.stringify(next)]);
+    if (asset.lastInspectionId === id) {
+      const prevRow = (await q.query(`SELECT * FROM inspections WHERE asset_id = $1 AND id <> $2 AND status IN ('finalized', 'submitted')
+        ORDER BY inspection_date DESC NULLS LAST, created_at DESC LIMIT 1`, [asset.id, id])).rows[0];
+      if (prevRow) {
+        const prev = toInspection(prevRow);
+        const t = await loadTemplate(q, prev.templateId, prev.templateVersion);
+        const a = assetAfterInspection(t, { ...asset, lastInspectionDate: null, previousMaintenanceDate: prev.header.previousMaintenanceDate || null }, prev);
+        await q.query(`UPDATE assets SET status=$2, status_reason=$3, open_defects=$4, last_inspection_id=$5, last_inspection_date=$6,
+            last_result=$7, next_due_date=$8, previous_maintenance_date=$9, updated_at=now(), seq=nextval('change_seq') WHERE id=$1`,
+          [asset.id, a.status, a.statusReason, JSON.stringify(a.openDefects), a.lastInspectionId, a.lastInspectionDate, a.lastResult, a.nextDueDate, a.previousMaintenanceDate]);
+      } else {
+        await q.query(`UPDATE assets SET
+            status = CASE WHEN data_flags @> '["TAKEN_FOR_REPLACEMENT"]'::jsonb THEN 'out_of_service' ELSE 'in_service' END,
+            status_reason = CASE WHEN data_flags @> '["TAKEN_FOR_REPLACEMENT"]'::jsonb THEN 'Inventory notes this unit was taken for replacement' ELSE NULL END,
+            open_defects = '[]', last_inspection_id = NULL, last_inspection_date = NULL, last_result = NULL, next_due_date = NULL,
+            previous_maintenance_date = $2, updated_at = now(), seq = nextval('change_seq') WHERE id = $1`,
+          [asset.id, insp.header.previousMaintenanceDate || null]);
+      }
+      asset = toAsset((await q.query('SELECT * FROM assets WHERE id = $1', [asset.id])).rows[0]);
+    }
+    await audit(q, { user, action: 'inspection.void', entityType: 'inspection', entityId: id, clientId: asset.clientId,
+      changes: { asset: asset.assetTag, date: insp.header.inspectionDate, from: insp.status, reason, assetNow: asset.status }, ...meta });
+  }
+  const saved = toInspection((await q.query('SELECT * FROM inspections WHERE id = $1', [id])).rows[0]);
+  return { inspection: saved, asset };
+}
+

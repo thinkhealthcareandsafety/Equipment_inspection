@@ -138,3 +138,49 @@ test('non-critical fail keeps the asset in service but requires a re-test', () =
 test('NA is rejected where the form does not allow it', () => {
   assert.ok(blocking(validateInspection(t, make({ 3: 'NA' }))).some((e) => e.path === 'checks.3.status'));
 });
+
+test('final result: the inspector decides Pass or Fail; going against the checks needs a reason', () => {
+  const blank = { lastInspectionDate: null, previousMaintenanceDate: null } as Asset;
+  const errs = (i: Inspection) => blocking(validateInspection(t, i)).map((e) => e.path);
+
+  // New inspections ask for the final result.
+  const ok = make({});
+  ok.result = { ...ok.result, overall: null, overallReason: '' };
+  assert.ok(errs(ok).includes('result.overall'));
+  ok.result.overall = 'pass';
+  assert.deepEqual(errs(ok), []);
+  assert.equal(assetAfterInspection(t, blank, ok).status, 'in_service');
+
+  // All checks OK but the inspector says Fail: reason required, unit becomes Do not use.
+  const fail = make({});
+  fail.result = { ...fail.result, overall: 'fail', overallReason: '' };
+  assert.ok(errs(fail).includes('result.overallReason'));
+  fail.result.overallReason = 'Frame bent after a fall';
+  assert.deepEqual(errs(fail), []);
+  const a1 = assetAfterInspection(t, blank, fail);
+  assert.equal(a1.status, 'out_of_service');
+  assert.equal(a1.lastResult, 'fail');
+  assert.match(a1.statusReason ?? '', /Marked not fit for use by the inspector: Frame bent/);
+
+  // Safety-critical check failed but the inspector passes it: reason required, unit stays usable but needs a re-test.
+  const pass = make({ 3: 'F' }, { 3: 'Brake cover missing' });
+  pass.result = { ...pass.result, overall: 'pass', overallReason: '', correctiveActionRef: 'CAR-3', retestRequired: true };
+  assert.ok(errs(pass).includes('result.overallReason'));
+  pass.result.overallReason = 'Brake works, only the cover is missing';
+  assert.deepEqual(errs(pass), []);
+  const a2 = assetAfterInspection(t, blank, pass);
+  assert.equal(a2.status, 'retest_required');
+  assert.notEqual(a2.lastResult, 'fail');
+
+  // Agreeing with the checks needs no reason.
+  const agree = make({ 3: 'F' }, { 3: 'Puncture' });
+  agree.result = { ...agree.result, overall: 'fail', overallReason: '', correctiveActionRef: 'CAR-4', retestRequired: true };
+  assert.deepEqual(errs(agree), []);
+  assert.equal(assetAfterInspection(t, blank, agree).status, 'out_of_service');
+
+  // Inspections from before this change (no final result field) keep working as before.
+  const old = make({ 3: 'F' }, { 3: 'Puncture' });
+  old.result = { ...old.result, correctiveActionRef: 'CAR-5', retestRequired: true };
+  assert.deepEqual(errs(old), []);
+  assert.equal(assetAfterInspection(t, blank, old).status, 'out_of_service');
+});

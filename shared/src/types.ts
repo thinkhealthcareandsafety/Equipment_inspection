@@ -210,6 +210,13 @@ export interface InspectionResult {
   retestRequired: boolean;
   retestManual: boolean; // inspector ticked it in addition to auto-derived
   correctiveActionRef: string;
+  /**
+   * The inspector's final call. The checks only suggest it (a failed safety-critical check or load test
+   * suggests Fail). Missing on inspections made before Nov 2026: the suggestion stands.
+   */
+  overall?: 'pass' | 'fail' | null;
+  /** Required when the inspector's call differs from the suggestion. */
+  overallReason?: string;
 }
 
 /** Header fields — keys mirror the paper form rows, in order. */

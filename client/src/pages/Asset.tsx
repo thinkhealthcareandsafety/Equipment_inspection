@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarClock, CircleCheck, ClipboardCheck, Database, Factory, FileText, Pencil, Printer, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { CalendarClock, CircleCheck, RotateCcw, ClipboardCheck, Database, Factory, FileText, Pencil, Printer, ShieldAlert, TriangleAlert } from 'lucide-react';
 import {
   DATA_FLAG_LABELS, EQUIPMENT_LABELS, formatDate, quarterLock, quarterName, quarterOf, todayISO, type Asset, type Building, type DataFlag,
 } from '@think/shared';
@@ -16,6 +16,7 @@ import { DateField, Select, Suggestions } from '../components/Pickers.tsx';
 import { Skeleton } from './Dashboard.tsx';
 import { floorLabel, type Floor } from '@think/shared';
 import { UnitPlace } from '../components/FloorTools.tsx';
+import { RedoSheet } from '../components/UnitTools.tsx';
 
 export function AssetPage() {
   const { assetId = '' } = useParams();
@@ -24,6 +25,7 @@ export function AssetPage() {
   const toast = useToast();
   const [edit, setEdit] = useState(false);
   useEffect(() => { if (assetId) rememberUnit(assetId); }, [assetId]);
+  const [redo, setRedo] = useState(false);
   const data = useLiveQuery(async () => {
     const asset = await db.assets.get(assetId);
     if (!asset) return { asset: undefined };
@@ -46,6 +48,7 @@ export function AssetPage() {
   const lock = quarterLock(asset);
   const q = quarterOf();
   const lastSigned = inspections.find((i) => i.id === asset.lastInspectionId);
+  const canRedo = !!lastSigned && (lastSigned.status === 'finalized' || lastSigned.status === 'submitted') && can.inspect(user.role) && !draft;
   const start = async () => {
     if (draft) return nav(`/inspections/${draft.id}`);
     try {
@@ -84,7 +87,10 @@ export function AssetPage() {
             <div className="text-[17px] font-semibold text-emerald-900">Done for {quarterName(lock.quarter)}</div>
             <div className="text-[15px] text-emerald-900/75">Inspected {formatDate(lock.lastDate)}{lastSigned?.header.technician ? ` by ${lastSigned.header.technician}` : ''}. The {quarterName(lock.opens)} inspection opens on {formatDate(lock.opens.from)}.</div>
           </div>
-          {lastSigned && <Button size="sm" icon={<FileText className="h-4 w-4" />} onClick={() => downloadInspectionPack(lastSigned.id).catch((e) => toast(e.message, 'err'))}>Certificate</Button>}
+          <div className="flex gap-2">
+            {lastSigned && <Button size="sm" icon={<FileText className="h-4 w-4" />} onClick={() => downloadInspectionPack(lastSigned.id).catch((e) => toast(e.message, 'err'))}>Certificate</Button>}
+            {canRedo && <Button size="sm" icon={<RotateCcw className="h-4 w-4" />} onClick={() => setRedo(true)} data-redo>Redo</Button>}
+          </div>
         </div>
       )}
 
@@ -129,7 +135,10 @@ export function AssetPage() {
           )}
 
           <Card>
-            <div className="px-5 pb-2 pt-5 font-semibold">Inspection history</div>
+            <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-5">
+              <span className="font-semibold">Inspection history</span>
+              {canRedo && !lock && <button type="button" onClick={() => setRedo(true)} data-redo className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-brand-700 hover:underline"><RotateCcw className="h-4 w-4" />Redo last inspection</button>}
+            </div>
             {inspections.length === 0 ? <Empty title="Not inspected yet" icon={<CalendarClock className="h-6 w-6" />}>One inspection a quarter. This unit is due in {quarterName(q)}, by {formatDate(q.to)}.</Empty> : (
               <ol className="relative mx-5 mb-5 border-l border-slate-200">
                 {inspections.map((i) => (
@@ -169,6 +178,7 @@ export function AssetPage() {
           )}
         </div>
       </div>
+      {lastSigned && canRedo && <RedoSheet open={redo} onClose={() => setRedo(false)} insp={lastSigned} asset={asset} />}
       <EditAsset open={edit} onClose={() => setEdit(false)} asset={asset} floors={data.floors ?? []} locations={data.locations ?? []} onSaved={() => toast('Asset updated')} />
     </>
   );

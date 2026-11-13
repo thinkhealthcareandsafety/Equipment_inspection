@@ -73,6 +73,16 @@ export function deriveResult(t: ChecklistTemplate, checks: CheckEntry[], ft: Fun
   };
 }
 
+/** What the checks suggest: Fail when a safety-critical check or the load test failed, otherwise Pass. */
+export function suggestedOverall(d: Pick<DerivedResult, 'outOfService'>): 'pass' | 'fail' {
+  return d.outOfService ? 'fail' : 'pass';
+}
+
+/** Not fit for use: the inspector's call when made, otherwise the suggestion. */
+export function isUnfit(d: Pick<DerivedResult, 'outOfService'>, result: Pick<InspectionResult, 'overall'>): boolean {
+  return result.overall ? result.overall === 'fail' : d.outOfService;
+}
+
 /** Recomputes the result block, keeping the inspector's manual inputs. */
 export function applyDerivedResult(t: ChecklistTemplate, insp: Pick<Inspection, 'checks' | 'functionalTest' | 'result'>): InspectionResult {
   const d = deriveResult(t, insp.checks, insp.functionalTest);
@@ -163,6 +173,12 @@ export function validateInspection(t: ChecklistTemplate, insp: Inspection, forSu
   if ((d.failedChecks.length > 0 || d.testFailed) && !insp.result.correctiveActionRef.trim())
     err('result.correctiveActionRef', 'A corrective action reference is required when a defect fails');
   if (insp.kind === 'retest' && !insp.retestOf) err('retestOf', 'Re-test must reference the failed inspection');
+  // The final Pass / Fail is asked on inspections started in this version (the field exists); older drafts keep the suggestion.
+  if (insp.result.overall !== undefined && d.complete) {
+    if (forSubmit && !insp.result.overall) err('result.overall', 'Choose the final result: Pass or Fail');
+    if (insp.result.overall && insp.result.overall !== suggestedOverall(d) && !insp.result.overallReason?.trim())
+      err('result.overallReason', insp.result.overall === 'pass' ? 'Say why it is fit for use despite the failed check' : 'Say why it is not fit for use');
+  }
 
   if (forSubmit && !insp.technicianSignature) err('technicianSignature', 'Technician signature required');
   return issues;
@@ -212,10 +228,15 @@ export function assetAfterInspection(t: ChecklistTemplate, asset: Asset, insp: I
   }
   let status: AssetStatus = 'in_service';
   let reason: string | null = null;
-  if (d.outOfService) {
+  const unfit = isUnfit(d, insp.result);
+  const why = insp.result.overallReason?.trim();
+  if (unfit && d.outOfService) {
     status = 'out_of_service';
     const items = d.safetyCriticalFails.map((n) => `#${n}`).concat(d.testFailed ? ['load test'] : []);
     reason = `Safety-critical failure (${items.join(', ')}) — out of service until a re-test passes`;
+  } else if (unfit) {
+    status = 'out_of_service';
+    reason = `Marked not fit for use by the inspector${why ? `: ${why}` : ''}`;
   } else if (insp.result.retestRequired) {
     status = 'retest_required';
     reason = d.failedChecks.length ? `Failed check ${d.failedChecks.map((n) => `#${n}`).join(', ')} — re-test required` : 'Re-test requested by inspector';
@@ -226,7 +247,7 @@ export function assetAfterInspection(t: ChecklistTemplate, asset: Asset, insp: I
     openDefects: defects,
     lastInspectionId: insp.id,
     lastInspectionDate: insp.header.inspectionDate,
-    lastResult: d.outOfService ? 'fail' : d.defectsIdentified ? 'defects' : 'pass',
+    lastResult: unfit ? 'fail' : d.defectsIdentified ? 'defects' : 'pass',
     nextDueDate: insp.header.nextDueDate || nextDueFrom(insp.header.inspectionDate, t),
     previousMaintenanceDate: asset.lastInspectionDate ?? asset.previousMaintenanceDate,
   };

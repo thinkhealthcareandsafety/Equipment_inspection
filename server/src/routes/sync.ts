@@ -2,9 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES, isISODate, isMapsHost, isShortMapsLink, parseMapsCoords, parseMapsPlace, uuid, type Inspection, type SiteContact, type SiteGeo } from '@think/shared';
 import { audit, getDb, type Queryable } from '../db.ts';
-import { isStaff, requireAuth, scope, type AuthUser } from '../lib/auth.ts';
+import { codeMatches, isStaff, requireAuth, scope, type AuthUser } from '../lib/auth.ts';
 import { toAsset, toBuilding, toClient, toDocument, toFloor, toInspection, toLocation, toTeam, toVisit } from '../lib/mappers.ts';
-import { OpError, upsertInspection } from '../services/inspections.ts';
+import { OpError, upsertInspection, voidInspection } from '../services/inspections.ts';
 import { sendVisitMail, type VisitChange } from '../services/visitMail.ts';
 
 export const sync = Router();
@@ -82,7 +82,7 @@ sync.get('/pull', async (req, res) => {
 
 const Op = z.object({
   opId: z.string().min(8),
-  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create', 'building.location']),
+  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create', 'building.location', 'inspection.void']),
   clientAt: z.string().optional(),
   offline: z.boolean().optional(),
   payload: z.any(),
@@ -128,6 +128,15 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
   switch (type) {
     case 'inspection.upsert':
       return upsertInspection(q, u, p.inspection as Inspection, p.baseRev ?? null, meta);
+
+    case 'inspection.void': {
+      // A signed inspection is a certificate: cancelling one needs the PIN again, typed at that moment.
+      if (u.role === 'client_admin') throw new OpError('forbidden', 'Only Think Health staff can cancel an inspection');
+      if (!codeMatches(p.pin)) throw new OpError('forbidden', 'That PIN is not right');
+      const reason = clip(p.reason, 200);
+      if (reason.length < 3) throw new OpError('invalid', 'Say why the inspection is cancelled');
+      return voidInspection(q, u, String(p.id), reason, meta);
+    }
 
     case 'photo.put': {
       const insp = (await q.query<{ client_id: string; status: string }>('SELECT client_id, status FROM inspections WHERE id = $1', [p.inspectionId])).rows[0];
@@ -249,10 +258,11 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
       if (!/^[A-Z0-9][A-Z0-9-]{2,}$/.test(tag)) throw new OpError('invalid', 'Check the asset ID');
       const dup = (await q.query('SELECT id FROM assets WHERE client_id = $1 AND asset_tag = $2', [b.client_id, tag])).rows[0];
       if (dup) throw new OpError('conflict', `${tag} already exists`);
-      const flags = ['SERIAL_MISSING', ...(p.manufacturer ? [] : ['MAKE_UNKNOWN']), ...(p.model ? [] : ['MODEL_UNKNOWN']), 'AGE_UNKNOWN', ...(p.floorId ? [] : ['FLOOR_UNASSIGNED'])];
-      await q.query(`INSERT INTO assets (id, client_id, building_id, floor_id, location_id, equipment_type, asset_tag, manufacturer, model, data_flags)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [p.id, b.client_id, p.buildingId, p.floorId || null, p.locationId || null, p.equipmentType, tag, clip(p.manufacturer, 120) || null, clip(p.model, 120) || null, JSON.stringify(flags)]);
+      const serial = clip(p.serialNumber, 80) || null;
+      const flags = [...(serial ? [] : ['SERIAL_MISSING']), ...(p.manufacturer ? [] : ['MAKE_UNKNOWN']), ...(p.model ? [] : ['MODEL_UNKNOWN']), 'AGE_UNKNOWN', ...(p.floorId ? [] : ['FLOOR_UNASSIGNED'])];
+      await q.query(`INSERT INTO assets (id, client_id, building_id, floor_id, location_id, equipment_type, asset_tag, manufacturer, model, serial_number, data_flags)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [p.id, b.client_id, p.buildingId, p.floorId || null, p.locationId || null, p.equipmentType, tag, clip(p.manufacturer, 120) || null, clip(p.model, 120) || null, serial, JSON.stringify(flags)]);
       await audit(q, { user: u, action: 'asset.create', entityType: 'asset', entityId: p.id, clientId: b.client_id, changes: { tag, site: p.buildingId, type: p.equipmentType, note: clip(p.note, 300) }, ...meta });
       return toAsset((await q.query('SELECT * FROM assets WHERE id = $1', [p.id])).rows[0]);
     }

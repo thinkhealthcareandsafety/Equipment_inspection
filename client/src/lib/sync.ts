@@ -98,7 +98,8 @@ async function push() {
         await db.outbox.delete(op.seq!);
         if (op.type === 'inspection.upsert' && r.result) await acceptServerInspection(r.result as Inspection);
         if (op.type === 'photo.put') await db.photos.update(op.entityId, { synced: true });
-        if (op.type === 'asset.update' && r.result) await db.assets.put(r.result);
+        if ((op.type === 'asset.update' || op.type === 'asset.create') && r.result?.id) await db.assets.put(r.result);
+        if (op.type === 'inspection.void' && r.result?.inspection) { await db.inspections.put(r.result.inspection); await db.assets.put(r.result.asset); }
         if (op.type === 'visit.upsert' && r.result?.id) await db.visits.put(r.result);
         if ((op.type === 'building.contacts' || op.type === 'building.location') && r.result?.id) await db.buildings.put(r.result);
         if (op.type === 'document.put' && r.result?.id) {

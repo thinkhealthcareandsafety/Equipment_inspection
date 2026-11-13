@@ -26,6 +26,8 @@ export function FloorsSheet({ open, onClose, building, floors, onAdded }: {
   const toast = useToast();
   const blocks = siteBlocks(floors);
   const [block, setBlock] = useState('');
+  const [askBlock, setAskBlock] = useState(false);
+  useEffect(() => { if (open) { setBlock(blocks.length === 1 ? blocks[0] : ''); setAskBlock(false); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const [above, setAbove] = useState('10');
   const [basements, setBasements] = useState('0');
   const [busy, setBusy] = useState(false);
@@ -44,7 +46,9 @@ export function FloorsSheet({ open, onClose, building, floors, onAdded }: {
           toast(`${fresh.length} floor${fresh.length > 1 ? 's' : ''} added`); onAdded?.(); onClose();
         } finally { setBusy(false); }
       }}>{fresh.length ? `Add ${fresh.length} floor${fresh.length > 1 ? 's' : ''}` : 'All these floors already exist'}</Button>}>
-      <div className="mb-4"><BlockField value={block} blocks={blocks} onChange={setBlock} /></div>
+      {blocks.length > 0 || askBlock
+        ? <div className="mb-4"><BlockField value={block} blocks={blocks} onChange={setBlock} /></div>
+        : <button type="button" onClick={() => setAskBlock(true)} className="-mt-1 mb-3 text-[14px] font-semibold text-brand-700 hover:underline">This site has more than one building?</button>}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Floors above ground" hint="10 gives Ground to 10th Floor"><input id="floors-above" className="input" type="number" inputMode="numeric" min={0} max={80} value={above} onChange={(e) => setAbove(e.target.value)} /></Field>
         <Field label="Basement levels"><input id="floors-basements" className="input" type="number" inputMode="numeric" min={0} max={6} value={basements} onChange={(e) => setBasements(e.target.value)} /></Field>
