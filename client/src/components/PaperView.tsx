@@ -1,6 +1,7 @@
 import { EQUIPMENT_LABELS, formatDate, formatDateTime, FUNCTIONAL_TEST_LABELS, HEADER_FIELDS, ORG_NAME, RESULT_LABELS,
   type ChecklistTemplate, type EquipmentType, type Inspection, type Signature } from '@think/shared';
 import { cx } from './ui.tsx';
+import { VoiceNotes } from './VoiceNotes.tsx';
 
 /** On-screen replica of the paper checklist — same rows, wording and order. */
 export function PaperView({ insp, template }: { insp: Inspection; template: ChecklistTemplate }) {
@@ -29,6 +30,13 @@ export function PaperView({ insp, template }: { insp: Inspection; template: Chec
           ))}
         </tbody>
       </table></div>
+
+      {(insp.voiceNotes?.length ?? 0) > 0 && (
+        <div className="mt-5" data-paper-voice>
+          <div className="mb-1.5 font-bold">Voice notes</div>
+          <VoiceNotes notes={insp.voiceNotes ?? []} editable={false} />
+        </div>
+      )}
 
       {insp.header.notes?.trim() && <>
         <div className="mt-5 font-bold">Notes</div>

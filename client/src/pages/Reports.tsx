@@ -4,7 +4,7 @@
  */
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ArrowRight, Check, ChevronDown, ChevronRight, ClipboardCheck, FileSpreadsheet, FileText, Layers, MapPin, X } from 'lucide-react';
+import { ArrowRight, Check, Mic, ChevronDown, ChevronRight, ClipboardCheck, FileSpreadsheet, FileText, Layers, MapPin, X } from 'lucide-react';
 import { EQUIPMENT_LABELS, formatDate, fyLabel, missingDetails, quarterFromKey, quarterLabel, quarterName, quarterOf, shiftQuarter, STATUS_LABELS, todayISO, type EquipmentType } from '@think/shared';
 import { useAllData, useUser } from '../lib/hooks.ts';
 import { buildReport, download, EMPTY_FILTERS, periodLabel, toCSV, type GroupBy, type Period, type ReportFilters } from '../lib/reports.ts';
@@ -266,7 +266,8 @@ export function Reports() {
                 <li key={i.id}><Link to={`/inspections/${i.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 sm:px-5">
                   <EquipmentAvatar type={i.templateId} tone={f ? 'red' : 'default'} />
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium">{i.header.equipmentAssetId} <span className="font-normal text-slate-500">· {formatDate(i.header.inspectionDate)}</span></div>
+                    <div className="font-medium">{i.header.equipmentAssetId} <span className="font-normal text-slate-500">· {formatDate(i.header.inspectionDate)}</span>
+                      {(i.voiceNotes?.length ?? 0) > 0 && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[12px] font-semibold text-brand-700" title="Has a voice note"><Mic className="h-3 w-3" />Voice</span>}</div>
                     <div className="truncate text-sm text-slate-500">{i.header.customerSite}{i.header.siteLocationDepartment ? ` · ${i.header.siteLocationDepartment}` : ''} · {i.header.technician}
                       {f ? ` · ${f} ${STATUS_LABELS.F}` : ''}{m ? ` · ${m} ${STATUS_LABELS.M}` : ''}</div>
                   </div>

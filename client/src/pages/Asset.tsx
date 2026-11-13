@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarClock, CircleCheck, RotateCcw, ClipboardCheck, Database, Factory, FileText, Pencil, Printer, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { CalendarClock, CircleCheck, Mic, RotateCcw, ClipboardCheck, Database, Factory, FileText, Pencil, Printer, ShieldAlert, TriangleAlert } from 'lucide-react';
 import {
   DATA_FLAG_LABELS, EQUIPMENT_LABELS, formatDate, quarterLock, quarterName, quarterOf, todayISO, type Asset, type Building, type DataFlag,
 } from '@think/shared';
@@ -150,7 +150,7 @@ export function AssetPage() {
                         {i.status !== 'draft' && <button title="Download PDF" onClick={() => downloadInspectionPack(i.id).catch((e) => toast(e.message, 'err'))} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><FileText className="h-4 w-4" /></button>}
                       </div>
                     </div>
-                    <div className="text-sm text-slate-500">{i.header.technician || 'No technician'} · {i.result.defectsIdentified ? `${i.checks.filter((c) => c.status === 'F').length} fail, ${i.checks.filter((c) => c.status === 'RECT').length} rectified` : i.status === 'draft' ? 'In progress' : 'All checks passed'}</div>
+                    <div className="text-sm text-slate-500">{(i.voiceNotes?.length ?? 0) > 0 && <span className="mr-1.5 inline-flex items-center gap-1 font-medium text-brand-700"><Mic className="h-3.5 w-3.5" />Voice note ·</span>}{i.header.technician || 'No technician'} · {i.result.defectsIdentified ? `${i.checks.filter((c) => c.status === 'F').length} fail, ${i.checks.filter((c) => c.status === 'RECT').length} rectified` : i.status === 'draft' ? 'In progress' : 'All checks passed'}</div>
                   </li>
                 ))}
               </ol>

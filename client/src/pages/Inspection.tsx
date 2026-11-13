@@ -29,6 +29,7 @@ import { Badge, Button, Card, cx, Empty, EquipmentAvatar, Field, haptic, Inspect
 import { DateField, Suggestions } from '../components/Pickers.tsx';
 import { floorLabel } from '@think/shared';
 import { suggestedOverall } from '@think/shared';
+import { VoiceNotes } from '../components/VoiceNotes.tsx';
 
 /** Plain words instead of the paper form's codes. The stored values (and the certificate) keep P / F / M / NA / RECT. */
 const STATUS_WORD: Record<CheckStatus, string> = { P: 'OK', F: 'Problem', M: 'Service', NA: 'N/A', RECT: 'Fixed' };
@@ -262,6 +263,14 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
                 onChange={(ev) => update((d) => ({ ...d, header: { ...d.header, notes: ev.target.value } }))}
                 placeholder="Anything worth noting: where it was kept, who was there, parts needed…" />
             </label>
+            <div className="mt-4">
+              <VoiceNotes notes={insp.voiceNotes ?? []} editable
+                onAdd={async (blob, seconds) => {
+                  const id = await addPhoto(insp, null, blob, user);
+                  update((d) => ({ ...d, voiceNotes: [...(d.voiceNotes ?? []), { id, seconds, at: new Date().toISOString(), by: user.name }] }));
+                }}
+                onRemove={(id) => update((d) => ({ ...d, voiceNotes: (d.voiceNotes ?? []).filter((v) => v.id !== id) }))} />
+            </div>
             {!editDetails && missingHeader.length > 0 && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {missingHeader.map((f) => <HeaderInput key={f.key} f={f} insp={insp} t={t} update={update} error={err(`header.${f.key}`)} />)}

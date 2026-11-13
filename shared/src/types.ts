@@ -275,6 +275,8 @@ export interface Inspection {
   updatedAt: string;
   rev: number;
   events: InspectionEvent[];
+  /** Voice notes recorded on this inspection (audio stored like photos, by id). */
+  voiceNotes?: { id: string; seconds: number; at: string; by: string }[];
   seq?: number;
 }
 

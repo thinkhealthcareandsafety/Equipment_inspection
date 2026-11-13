@@ -186,6 +186,17 @@ function drawCertificate(doc: jsPDF, insp: Inspection, ctx: PackContext) {
     doc.text(`Corrective action reference: ${insp.result.correctiveActionRef || '—'}`, MX + 2, y + 4); y += 8;
   }
 
+  const voices = insp.voiceNotes ?? [];
+  if (voices.length) {
+    const secs = voices.reduce((n, v) => n + v.seconds, 0);
+    const link = `${typeof location !== 'undefined' ? location.origin : ''}/inspections/${insp.id}`;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text('Voice notes', MX, y); y += 2;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    doc.text(`${voices.length} voice note${voices.length > 1 ? 's' : ''} recorded by the inspector (${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}). Listen in Think Inspect:`, MX + 2, y + 4);
+    doc.setTextColor(...TEAL); doc.textWithLink(link, MX + 2, y + 8.5, { url: link }); doc.setTextColor(...INK);
+    y += 13;
+  }
+
   if (h.notes?.trim()) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text('Notes', MX, y); y += 2;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);

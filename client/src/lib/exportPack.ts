@@ -14,7 +14,7 @@ export async function downloadInspectionPack(inspectionId: string) {
   const template = (await db.templates.where('id').equals(insp.templateId).filter((t) => t.version === insp.templateVersion).first())
     ?? (await templateFor(insp.templateId)) ?? DEFAULT_TEMPLATES[insp.templateId];
   const photos: PhotoForPdf[] = [];
-  const all = await db.photos.where('inspectionId').equals(insp.id).toArray();
+  const all = (await db.photos.where('inspectionId').equals(insp.id).toArray()).filter((p) => !p.mime || p.mime.startsWith('image/')); // voice notes are audio: listed on the certificate, not printed
   for (const p of all.sort((a, b) => (a.checkNo ?? 99) - (b.checkNo ?? 99))) {
     let blob = p.blob;
     if (!blob && navigator.onLine && import.meta.env.VITE_DEMO !== '1') {
