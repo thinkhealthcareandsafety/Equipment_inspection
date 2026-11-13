@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CalendarPlus, Check, ChevronRight, ClipboardCheck, Factory, Layers, MapPin, Pencil, Plus, Printer, SquareCheck, Trash2, X } from 'lucide-react';
+import { Building2, CalendarPlus, Check, ChevronRight, ClipboardCheck, Factory, Layers, MapPin, Pencil, Plus, Printer, SquareCheck, Trash2, X } from 'lucide-react';
 import { downloadQrLabels } from '../lib/qr.ts';
 import {
   dayLabel, daysLeftIn, EQUIPMENT_LABELS, formatDate, missingDetails, needsInspection, quarterLabel, quarterLock, quarterName, quarterOf, type Asset, type EquipmentType, peopleLabel
@@ -18,8 +18,8 @@ import { Skeleton } from './Dashboard.tsx';
 import { rememberSite, textMatches } from '../lib/search.ts';
 import { FloorsSheet } from '../components/FloorTools.tsx';
 import { useDialogs } from '../components/Dialogs.tsx';
-import { compareFloors, floorLabel, siteBlocks } from '@think/shared';
-import { BlockField } from '../components/FloorTools.tsx';
+import { blockLabel, compareFloors, floorLabel, siteBlocks } from '@think/shared';
+import { BlockField, BuildingsSheet } from '../components/FloorTools.tsx';
 
 const UNASSIGNED = '__none';
 
@@ -32,6 +32,8 @@ export function BuildingPage() {
   const toast = useToast();
   const dialogs = useDialogs();
   const floorSel = params.get('floor') ?? '';
+  const blockSel = params.get('block') ?? '';
+  const [buildingsOpen, setBuildingsOpen] = useState(false);
   const [type, setType] = useState<EquipmentType | ''>('');
   const [due, setDue] = useState('');
   const [q, setQ] = useState('');
@@ -61,8 +63,10 @@ export function BuildingPage() {
 
   const visible = useMemo(() => {
     if (!data) return [];
+    const blockOf = new Map(data.floors.map((f) => [f.id, (f.block ?? '').trim().toLowerCase()]));
     return data.assets.filter((a) => {
       if (floorSel === UNASSIGNED ? a.floorId : floorSel && a.floorId !== floorSel) return false;
+      if (blockSel && (!a.floorId || blockOf.get(a.floorId) !== blockSel.toLowerCase())) return false;
       if (type && a.equipmentType !== type) return false;
       if (due === 'oos' && a.status === 'in_service') return false;
       if (due === 'todo' && !needsInspection(a)) return false;
@@ -70,7 +74,7 @@ export function BuildingPage() {
       if (q && !textMatches(q, a.assetTag, a.manufacturer, a.model, a.serialNumber, EQUIPMENT_LABELS[a.equipmentType])) return false;
       return true;
     }).sort((a, b) => a.assetTag.localeCompare(b.assetTag, undefined, { numeric: true }));
-  }, [data, floorSel, type, due, q]);
+  }, [data, floorSel, blockSel, type, due, q]);
 
   if (!data) return <Skeleton />;
   if (!data.building) return <Empty title="Site not found" />;
@@ -90,6 +94,7 @@ export function BuildingPage() {
   const doneQ = assets.length - kp.todo;
   const visit = nextVisit(data.visits, buildingId);
 
+  const setBlock = (b: string) => { const p = new URLSearchParams(params); if (b) p.set('block', b); else p.delete('block'); p.delete('floor'); setParams(p, { replace: true }); };
   const setFloor = (id: string) => { const p = new URLSearchParams(params); if (id) p.set('floor', id); else p.delete('floor'); setParams(p, { replace: true }); };
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const startInspection = async (a: Asset) => {
@@ -107,6 +112,7 @@ export function BuildingPage() {
           <span>{building.city} · {assets.length} units · {blocks.length > 1 ? `${blocks.length} buildings · ` : ''}{floors.length} floor{floors.length === 1 ? '' : 's'} recorded{building.notes ? ` · ${building.notes}` : ''}</span>
         </span>}
         actions={<>
+          {staff && <Button icon={<Building2 className="h-4 w-4" />} onClick={() => setBuildingsOpen(true)} data-buildings-button>Buildings{blocks.length > 1 ? ` · ${blocks.length}` : ''}</Button>}
           <Button icon={<Printer className="h-4 w-4" />} disabled={printing} title="A4 sheets of 21 QR stickers for every unit shown below"
             onClick={async () => { setPrinting(true); try { await downloadQrLabels(visible.length ? visible : assets, building, visible.length && visible.length < assets.length ? `${building.name} QR labels (${visible.length} selected).pdf` : undefined); } catch (e) { toast((e as Error).message, 'err'); } finally { setPrinting(false); } }}>
             {printing ? 'Preparing…' : `QR labels${visible.length && visible.length < assets.length ? ` (${visible.length})` : ''}`}
@@ -193,7 +199,17 @@ export function BuildingPage() {
         <SearchField id="site-search" className="order-1 min-w-0 flex-1 sm:w-72 sm:flex-none" placeholder="Asset ID, make, serial" value={q} onChange={setQ} />
         {staff && <Button variant={selecting ? 'dark' : 'secondary'} className="order-2 !h-11 sm:order-last sm:ml-auto" icon={<SquareCheck className="h-4 w-4" />}
           onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}>{selecting ? 'Done' : 'Select'}</Button>}
-        <div className="order-3 grid w-full grid-cols-3 gap-2 sm:order-2 sm:flex sm:w-auto">
+        <div className={cx('order-3 grid w-full gap-2 sm:order-2 sm:flex sm:w-auto', blocks.length > 1 ? 'grid-cols-2' : 'grid-cols-3')}>
+          {blocks.length > 1 && (
+            <div className="min-w-0 sm:w-48">
+              <Select ariaLabel="Building" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={blockSel} onChange={setBlock}
+                options={[{ value: '', label: <>All buildings</>, short: <>Buildings</>, text: 'All buildings' },
+                  ...blocks.map((b) => { const ids = new Set(floors.filter((f) => (f.block ?? '').trim() === b).map((f) => f.id)); return { value: b, label: `${blockLabel(b)} · ${assets.filter((a) => a.floorId && ids.has(a.floorId)).length}`, short: <>{blockLabel(b)}</>, text: blockLabel(b) }; })]}
+                footer={staff ? (close) => (
+                  <button type="button" onClick={() => { close(); setBuildingsOpen(true); }} className="flex min-h-[44px] w-full items-center gap-2 rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Building2 className="h-4 w-4" />Add or rename buildings</button>
+                ) : undefined} />
+            </div>
+          )}
           <div className="min-w-0 sm:w-48">
             <Select ariaLabel="Show" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={due} onChange={setDue}
               options={[{ value: '', label: <>All units · {assets.length}</>, short: <>All {assets.length}</>, text: 'All units' }, { value: 'todo', label: <>To inspect · {kp.todo}</>, short: <>To do {kp.todo}</>, text: 'To inspect' },
@@ -206,7 +222,7 @@ export function BuildingPage() {
           </div>
           <div className="min-w-0 sm:w-48">
             <Select ariaLabel="Floor" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={floorSel} onChange={setFloor}
-              options={[{ value: '', label: <>All floors</>, short: <>Floors</>, text: 'All floors' }, ...floors.map((f) => ({ value: f.id, label: `${floorLabel(f)} · ${assets.filter((a) => a.floorId === f.id).length}`, short: <>{floorLabel(f)}</>, text: floorLabel(f) })),
+              options={[{ value: '', label: <>All floors</>, short: <>Floors</>, text: 'All floors' }, ...floors.filter((f) => !blockSel || (f.block ?? '').trim() === blockSel).map((f) => ({ value: f.id, label: `${blockSel ? f.name : floorLabel(f)} · ${assets.filter((a) => a.floorId === f.id).length}`, short: <>{blockSel ? f.name : floorLabel(f)}</>, text: floorLabel(f) })),
                 ...(unassigned ? [{ value: UNASSIGNED, label: `No floor yet · ${unassigned}`, text: 'No floor yet' }] : [])]}
               footer={staff ? (close) => (
                 <div className="flex">
@@ -283,6 +299,7 @@ export function BuildingPage() {
       <ScheduleSheet open={planOpen} onClose={() => setPlanOpen(false)} building={building} visit={visit} left={kp.todo} />
       {contacts && <ContactsSheet open onClose={() => setContacts(null)} building={building} startNew={contacts.startNew} />}
       {po && <PurchaseOrderSheet open onClose={() => setPo(null)} building={building} docs={data.documents} startNew={po.startNew} />}
+      <BuildingsSheet open={buildingsOpen} onClose={() => setBuildingsOpen(false)} site={building} floors={floors} assets={assets} />
       <FloorsSheet open={floorsOpen} onClose={() => setFloorsOpen(false)} building={{ id: buildingId, clientId: building.clientId }} floors={floors} />
       <Sheet open={!!floorEdit} onClose={() => setFloorEdit(null)} title={floorEdit?.id ? 'Edit floor' : 'Add floor'} footer={<>
         {floorEdit?.id && <Button variant="ghost" className="text-rose-600" icon={<Trash2 className="h-4 w-4" />} onClick={async () => {

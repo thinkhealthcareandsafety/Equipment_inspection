@@ -14,7 +14,8 @@ import { downloadInspectionPack } from '../lib/exportPack.ts';
 import { AssetStatusBadge, Badge, Button, Card, Empty, EquipmentAvatar, Field, InspectionStatusBadge, PageHeader, QuarterBadge, Sheet, useToast } from '../components/ui.tsx';
 import { DateField, Select, Suggestions } from '../components/Pickers.tsx';
 import { Skeleton } from './Dashboard.tsx';
-import { compareFloors, floorLabel } from '@think/shared';
+import { floorLabel, type Floor } from '@think/shared';
+import { UnitPlace } from '../components/FloorTools.tsx';
 
 export function AssetPage() {
   const { assetId = '' } = useParams();
@@ -211,8 +212,10 @@ function EditAsset({ open, onClose, asset, floors, locations, onSaved }: { open:
         </Field>
         <Field label="Model"><input className="input" value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} /></Field>
         <Field label="Date of installation / purchase"><DateField clearable max={todayISO()} placeholder="Not recorded" value={f.installDate} onChange={(v) => setF({ ...f, installDate: v })} ariaLabel="Date of installation or purchase" /></Field>
-        <Field label="Floor"><Select value={f.floorId} onChange={(v) => setF({ ...f, floorId: v, locationId: '' })} ariaLabel="Floor"
-          options={[{ value: '', label: 'Unassigned', text: 'Unassigned' }, ...[...floors].sort(compareFloors).map((x) => ({ value: x.id, label: floorLabel(x), text: floorLabel(x) }))]} /></Field>
+        <div className="sm:col-span-2 rounded-[16px] bg-slate-500/[.05] p-3.5">
+          <UnitPlace site={{ id: asset.buildingId, clientId: asset.clientId }} floors={floors as Floor[]} floorId={f.floorId || null}
+            onPick={(x) => setF((cur) => ({ ...cur, floorId: x.id, locationId: '' }))} />
+        </div>
         <Field label="Location"><Select value={f.locationId} disabled={!f.floorId} onChange={(v) => setF({ ...f, locationId: v })} ariaLabel="Location" placeholder={f.floorId ? 'No specific location' : 'Choose a floor first'}
           options={[{ value: '', label: 'No specific location', text: 'No specific location' }, ...locations.filter((l) => l.floorId === f.floorId).map((x) => ({ value: x.id, label: x.name, text: x.name }))]} /></Field>
       </div>
