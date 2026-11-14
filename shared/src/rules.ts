@@ -139,7 +139,8 @@ export function validateInspection(t: ChecklistTemplate, insp: Inspection, forSu
     if (h.nextDueDate && h.inspectionDate && h.nextDueDate < h.inspectionDate) err('header.nextDueDate', 'Must be after the inspection date');
   }
 
-  for (const item of t.checks) {
+  const quick = insp.result.quickFail === true;
+  for (const item of quick ? [] : t.checks) {
     const e = insp.checks.find((c) => c.no === item.no);
     const p = `checks.${item.no}`;
     if (!e?.status) { if (forSubmit) err(`${p}.status`, 'Select P / F / NA / RECT'); continue; }
@@ -159,7 +160,7 @@ export function validateInspection(t: ChecklistTemplate, insp: Inspection, forSu
   }
 
   const ft = insp.functionalTest;
-  if (functionalTestGate(t, insp.checks).gate === 'open') {
+  if (!quick && functionalTestGate(t, insp.checks).gate === 'open') {
     if (forSubmit && !ft.required) err('functionalTest.required', 'Answer Yes or No');
     if (ft.required === 'yes') {
       if (forSubmit && !ft.method.trim()) err('functionalTest.method', 'Required when a test is required');
@@ -173,8 +174,12 @@ export function validateInspection(t: ChecklistTemplate, insp: Inspection, forSu
   if ((d.failedChecks.length > 0 || d.testFailed) && !insp.result.correctiveActionRef.trim())
     err('result.correctiveActionRef', 'A corrective action reference is required when a defect fails');
   if (insp.kind === 'retest' && !insp.retestOf) err('retestOf', 'Re-test must reference the failed inspection');
+  if (quick) {
+    if (insp.result.overall !== 'fail') err('result.overall', 'A quick check can only mark the unit not fit for use');
+    if (!insp.result.overallReason?.trim()) err('result.overallReason', 'Write what is wrong');
+  }
   // The final Pass / Fail is asked on inspections started in this version (the field exists); older drafts keep the suggestion.
-  if (insp.result.overall !== undefined && d.complete) {
+  if (!quick && insp.result.overall !== undefined && d.complete) {
     if (forSubmit && !insp.result.overall) err('result.overall', 'Choose the final result: Pass or Fail');
     if (insp.result.overall && insp.result.overall !== suggestedOverall(d) && !insp.result.overallReason?.trim())
       err('result.overallReason', insp.result.overall === 'pass' ? 'Say why it is fit for use despite the failed check' : 'Say why it is not fit for use');

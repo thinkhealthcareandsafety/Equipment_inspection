@@ -217,6 +217,11 @@ export interface InspectionResult {
   overall?: 'pass' | 'fail' | null;
   /** Required when the inspector's call differs from the suggestion. */
   overallReason?: string;
+  /**
+   * Quick "Not fit for use": the inspector stopped without going through every check (short on time,
+   * the defect is obvious). overall is 'fail' and overallReason says what is wrong.
+   */
+  quickFail?: boolean;
 }
 
 /** Header fields — keys mirror the paper form rows, in order. */

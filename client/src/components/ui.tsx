@@ -24,7 +24,7 @@ export function Button({ variant = 'secondary', size = 'md', className, icon, ch
     <button
       {...p}
       onClick={(e) => { haptic(); onClick?.(e); }}
-      className={cx('inline-flex items-center justify-center gap-2 font-semibold transition duration-150 ease-out active:scale-[.97] disabled:pointer-events-none disabled:opacity-40',
+      className={cx('inline-flex items-center justify-center gap-2 font-semibold transition duration-150 ease-out active:scale-[.97] disabled:pointer-events-none disabled:opacity-40 [&>svg]:shrink-0',
         size === 'sm' ? 'h-9 rounded-[12px] px-3.5 text-[15px]' : size === 'lg' ? 'h-[52px] rounded-[16px] px-6 text-[17px]' : 'h-11 rounded-[14px] px-5 text-[16px]', VARIANTS[variant], className)}
     >
       {icon}{children}

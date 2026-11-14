@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Building2, CalendarPlus, Check, ChevronRight, ClipboardCheck, Factory, Layers, MapPin, Pencil, Plus, Printer, SquareCheck, Trash2, X } from 'lucide-react';
+import { Building2, CalendarPlus, Check, ChevronDown, ChevronRight, ClipboardCheck, Ellipsis, Factory, FileText, Phone, Plus, Printer, SquareCheck, Trash2, X } from 'lucide-react';
 import { downloadQrLabels } from '../lib/qr.ts';
 import {
   dayLabel, daysLeftIn, EQUIPMENT_LABELS, formatDate, missingDetails, needsInspection, quarterLabel, quarterLock, quarterName, quarterOf, type Asset, type EquipmentType, peopleLabel
@@ -21,6 +21,8 @@ import { useDialogs } from '../components/Dialogs.tsx';
 import { blockLabel, compareFloors, floorLabel, siteBlocks } from '@think/shared';
 import { BlockField, BuildingsSheet, normalizeFloor } from '../components/FloorTools.tsx';
 import { AddUnitSheet } from '../components/UnitTools.tsx';
+import { SiteWalk } from '../components/SiteWalk.tsx';
+import { sortDocs } from '../components/Documents.tsx';
 
 const UNASSIGNED = '__none';
 
@@ -32,8 +34,11 @@ export function BuildingPage() {
   const nav = useNavigate();
   const toast = useToast();
   const dialogs = useDialogs();
-  const floorSel = params.get('floor') ?? '';
-  const blockSel = params.get('block') ?? '';
+  const hereKey = `think.here.${buildingId}`;
+  const here = params.get('here') ?? (() => { try { return sessionStorage.getItem(hereKey) ?? ''; } catch { return ''; } })();
+  const [walkBlock, setWalkBlock] = useState<string | null>(null);
+  const [showOther, setShowOther] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [buildingsOpen, setBuildingsOpen] = useState(false);
   const [addUnit, setAddUnit] = useState(false);
   const [type, setType] = useState<EquipmentType | ''>('');
@@ -48,8 +53,6 @@ export function BuildingPage() {
   const [planOpen, setPlanOpen] = useState(false);
   const [contacts, setContacts] = useState<{ startNew: boolean } | null>(null);
   const [po, setPo] = useState<{ startNew: boolean } | null>(null);
-  const [floorsTipHidden, hideFloorsTip] = useDismissed('floors-tip');
-  const [unassignedHidden, hideUnassigned] = useDismissed('unassigned-note');
 
   const data = useLiveQuery(async () => {
     const [building, floors, locations, assets, visits, documents] = await Promise.all([
@@ -65,18 +68,15 @@ export function BuildingPage() {
 
   const visible = useMemo(() => {
     if (!data) return [];
-    const blockOf = new Map(data.floors.map((f) => [f.id, (f.block ?? '').trim().toLowerCase()]));
     return data.assets.filter((a) => {
-      if (floorSel === UNASSIGNED ? a.floorId : floorSel && a.floorId !== floorSel) return false;
-      if (blockSel && (!a.floorId || blockOf.get(a.floorId) !== blockSel.toLowerCase())) return false;
       if (type && a.equipmentType !== type) return false;
       if (due === 'oos' && a.status === 'in_service') return false;
       if (due === 'todo' && !needsInspection(a)) return false;
       if (due === 'missing' && !missingDetails(a).length) return false;
       if (q && !textMatches(q, a.assetTag, a.manufacturer, a.model, a.serialNumber, EQUIPMENT_LABELS[a.equipmentType])) return false;
       return true;
-    }).sort((a, b) => a.assetTag.localeCompare(b.assetTag, undefined, { numeric: true }));
-  }, [data, floorSel, blockSel, type, due, q]);
+    }).sort((a, b) => Number(needsInspection(b)) - Number(needsInspection(a)) || a.assetTag.localeCompare(b.assetTag, undefined, { numeric: true }));
+  }, [data, type, due, q]);
 
   if (!data) return <Skeleton />;
   if (!data.building) return <Empty title="Site not found" />;
@@ -96,24 +96,51 @@ export function BuildingPage() {
   const doneQ = assets.length - kp.todo;
   const visit = nextVisit(data.visits, buildingId);
 
-  const setBlock = (b: string) => { const p = new URLSearchParams(params); if (b) p.set('block', b); else p.delete('block'); p.delete('floor'); setParams(p, { replace: true }); };
-  const setFloor = (id: string) => { const p = new URLSearchParams(params); if (id) p.set('floor', id); else p.delete('floor'); setParams(p, { replace: true }); };
+  const setHere = (id: string) => {
+    const p = new URLSearchParams(params); if (id) p.set('here', id); else p.delete('here'); setParams(p, { replace: true });
+    try { if (id) sessionStorage.setItem(hereKey, id); else sessionStorage.removeItem(hereKey); } catch { /* private mode */ }
+  };
+  const hereFloor = floors.find((f) => f.id === here);
+  const block = walkBlock ?? (hereFloor ? (hereFloor.block ?? '').trim() : blocks[0] ?? '');
+  const groups = hereFloor
+    ? [{ key: 'here', title: `On ${floorLabel(hereFloor)}`, items: visible.filter((a) => a.floorId === hereFloor.id) },
+       { key: 'none', title: 'Floor not recorded yet', items: visible.filter((a) => !a.floorId) },
+       { key: 'other', title: 'On other floors', items: visible.filter((a) => a.floorId && a.floorId !== hereFloor.id) }]
+    : [{ key: 'all', title: '', items: visible }];
+  const contact = (building.contacts ?? []).find((c) => c.phone) ?? (building.contacts ?? [])[0];
+  const latestPo = sortDocs(data.documents.filter((d) => !d.deleted))[0];
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const startInspection = async (a: Asset) => {
-    try { nav(`/inspections/${await openOrCreateInspection(a, user)}`); }
-    catch (e) { toast((e as Error).message, 'err'); }
+    try {
+      // Standing on a floor: a unit with no floor yet gets it, so the certificate says where it is.
+      let unit = a;
+      if (hereFloor && !a.floorId) { await updateAsset(a, { floorId: hereFloor.id, locationId: null }); unit = { ...a, floorId: hereFloor.id, locationId: null }; }
+      nav(`/inspections/${await openOrCreateInspection(unit, user)}`);
+    } catch (e) { toast((e as Error).message, 'err'); }
   };
-
-  const currentFloor = floors.find((f) => f.id === floorSel);
 
   return (
     <>
-      <PageHeader back="/sites" title={building.name}
+      <PageHeader back="/sites" title={<span className="flex items-center justify-between gap-3">{building.name}
+          <span className="relative sm:hidden">
+            <button type="button" onClick={() => setMenu(!menu)} aria-label="More for this site" data-site-menu
+              className="grid h-10 w-10 place-items-center rounded-full bg-black/[.05] text-slate-700 active:scale-95"><Ellipsis className="h-5 w-5" /></button>
+            {menu && <>
+              <span className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
+              <span className="absolute right-0 top-12 z-40 flex w-56 flex-col overflow-hidden rounded-[16px] bg-white p-1.5 text-[16px] font-medium tracking-normal shadow-lift ring-1 ring-black/5">
+                {staff && <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); setAddUnit(true); }}><Plus className="h-5 w-5 text-brand-600" />Add unit</button>}
+                {staff && <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); setBuildingsOpen(true); }}><Building2 className="h-5 w-5 text-slate-500" />Buildings</button>}
+                <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={async () => { setMenu(false); setPrinting(true); try { await downloadQrLabels(assets, building); } catch (e) { toast((e as Error).message, 'err'); } finally { setPrinting(false); } }}><Printer className="h-5 w-5 text-slate-500" />QR labels</button>
+                <Link to={`/reports?city=${encodeURIComponent(building.city)}&buildingId=${building.id}`} className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 hover:bg-black/[.04]"><FileText className="h-5 w-5 text-slate-500" />Site report</Link>
+              </span>
+            </>}
+          </span>
+        </span>}
         subtitle={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {data.client?.name && <span className="rounded-[7px] bg-ink-950 px-2 py-0.5 text-[13px] font-bold tracking-[0.02em] text-white">{data.client.name}</span>}
-          <span>{building.city} · {assets.length} units · {blocks.length > 1 ? `${blocks.length} buildings · ` : ''}{floors.length} floor{floors.length === 1 ? '' : 's'} recorded{building.notes ? ` · ${building.notes}` : ''}</span>
+          <span>{building.city} · {assets.length} units{blocks.length > 1 ? ` · ${blocks.length} buildings` : ''}<span className="hidden sm:inline"> · {floors.length} floor{floors.length === 1 ? '' : 's'} recorded{building.notes ? ` · ${building.notes}` : ''}</span></span>
         </span>}
-        actions={<>
+        actions={<div className="hidden flex-wrap gap-2 sm:flex">
           {staff && <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAddUnit(true)} data-add-unit>Add unit</Button>}
           {staff && <Button icon={<Building2 className="h-4 w-4" />} onClick={() => setBuildingsOpen(true)} data-buildings-button>Buildings{blocks.length > 1 ? ` · ${blocks.length}` : ''}</Button>}
           <Button icon={<Printer className="h-4 w-4" />} disabled={printing} title="A4 sheets of 21 QR stickers for every unit shown below"
@@ -121,10 +148,29 @@ export function BuildingPage() {
             {printing ? 'Preparing…' : `QR labels${visible.length && visible.length < assets.length ? ` (${visible.length})` : ''}`}
           </Button>
           <Link to={`/reports?city=${encodeURIComponent(building.city)}&buildingId=${building.id}`}><Button>Site report</Button></Link>
-        </>} />
+        </div>} />
+
+      {/* Phone: one compact card instead of the four-panel summary */}
+      <Card className="mb-4 overflow-hidden md:hidden" data-site-compact>
+        <div className="p-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <span><b className="text-[22px] tabular tracking-[-0.02em]">{doneQ}</b><span className="text-[15px] text-slate-500"> of {assets.length} done</span></span>
+            <span className="text-[13px] text-slate-500">{kp.todo ? `${kp.todo} to do · ${daysLeftIn(quarter)} days left` : `All done for ${quarterName(quarter)}`}</span>
+          </div>
+          <div className="mt-2"><Bar value={assets.length ? (doneQ / assets.length) * 100 : 0} tone="brand" /></div>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {contact?.phone
+              ? <a href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`} className="flex flex-col items-center gap-1 rounded-[14px] bg-emerald-500/[.08] px-1 py-2.5 text-center active:scale-[.98]"><Phone className="h-5 w-5 text-emerald-600" /><span className="w-full truncate px-1 text-[13px] font-semibold text-slate-800">Call {contact.name.split(' ')[0]}</span></a>
+              : <button type="button" onClick={() => setContacts({ startNew: true })} className="flex flex-col items-center gap-1 rounded-[14px] bg-black/[.04] px-1 py-2.5 active:scale-[.98]"><Phone className="h-5 w-5 text-slate-500" /><span className="text-[13px] font-semibold text-slate-600">Add contact</span></button>}
+            <button type="button" onClick={() => setPo({ startNew: !latestPo })} className="flex flex-col items-center gap-1 rounded-[14px] bg-black/[.04] px-1 py-2.5 active:scale-[.98]"><FileText className="h-5 w-5 text-slate-500" /><span className="w-full truncate px-1 text-[13px] font-semibold text-slate-700">{latestPo ? `PO ${latestPo.number.split('-')[0]}` : 'Add PO'}</span></button>
+            <button type="button" onClick={() => setPlanOpen(true)} className="flex flex-col items-center gap-1 rounded-[14px] bg-black/[.04] px-1 py-2.5 active:scale-[.98]"><CalendarPlus className="h-5 w-5 text-slate-500" /><span className="w-full truncate px-1 text-[13px] font-semibold text-slate-700">{visit ? dayLabel(visit.date) : 'Plan visit'}</span></button>
+          </div>
+        </div>
+        {(building.geo || building.address) && <SiteLocation building={building} canEdit={can.manageSites(user.role)} />}
+      </Card>
 
       {/* At a glance: this quarter, who to call, when we go */}
-      <Card className="mb-6 overflow-hidden">
+      <Card className="mb-6 hidden overflow-hidden md:block">
         <div className="grid grid-cols-1 gap-px bg-black/[.08] md:grid-cols-2 2xl:grid-cols-4">
         <div className="bg-white p-4 sm:p-5">
           <div className="mb-2.5 text-[13px] font-semibold text-slate-500">{quarterLabel(quarter)}</div>
@@ -165,82 +211,36 @@ export function BuildingPage() {
         <SiteLocation building={building} canEdit={can.manageSites(user.role)} />
       </Card>
 
-      {staff && floors.length === 0 && !floorsTipHidden && (
-        <div data-floors-tip className="mb-4 flex items-center gap-1 rounded-2xl border border-dashed border-brand-300 bg-brand-50/60 pr-2 transition hover:bg-brand-50">
-          <button type="button" onClick={() => setFloorsOpen(true)} className="flex min-w-0 flex-1 items-center gap-3 p-4 text-left">
-            <Layers className="h-5 w-5 shrink-0 text-brand-600" />
-            <span className="text-sm"><b className="text-slate-900">Add this site's floors</b><span className="block text-slate-600">One tap adds Ground to the top floor, so reports can show floor by floor.</span></span>
-          </button>
-          <DismissButton onClick={hideFloorsTip} label="Hide this tip (Add floors stays in the Floor menu)" />
-        </div>
-      )}
-      {currentFloor && (
-        <Card className="mb-4 flex flex-wrap items-center gap-3 p-4">
-          <Layers className="h-5 w-5 text-brand-600" />
-          <div className="flex-1">
-            <div className="font-medium">{floorLabel(currentFloor)}</div>
-            <div className="text-sm text-slate-500">{locations.filter((l) => l.floorId === currentFloor.id).map((l) => l.name).join(' · ') || 'No locations yet'}</div>
-          </div>
-          {staff && <>
-            <Button size="sm" icon={<MapPin className="h-4 w-4" />} onClick={async () => {
-              const name = await dialogs.prompt(`Name the location on ${floorLabel(currentFloor)}.`, { title: 'Add location', placeholder: 'e.g. Lift lobby, Reception, Fire exit 2', confirmLabel: 'Add location' });
-              if (name?.trim()) { await upsertLocation({ floorId: currentFloor.id, buildingId, clientId: building.clientId, name: name.trim() }); toast('Location added'); }
-            }}>Add location</Button>
-            <Button size="sm" variant="ghost" icon={<Pencil className="h-4 w-4" />} onClick={() => setFloorEdit({ id: currentFloor.id, name: currentFloor.name, block: currentFloor.block ?? '' })}>Edit</Button>
-          </>}
-        </Card>
-      )}
-      {floorSel === UNASSIGNED && !unassignedHidden && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl bg-amber-50 py-1 pl-3 pr-1 text-sm text-amber-900">
-          <span className="flex-1">No floor recorded yet. Use <b>Select</b> to move units to their floor.</span>
-          <DismissButton onClick={hideUnassigned} label="Hide this note" className="text-amber-700/70 hover:text-amber-900" />
-        </div>
+      {can.inspect(user.role) && (
+        <SiteWalk floors={floors} assets={assets} here={here} onHere={setHere} block={block} onBlock={(b) => { setWalkBlock(b); }}
+          type={type} onType={setType} canEdit={staff}
+          onAddFloor={(b) => setFloorEdit({ name: '', block: b })} />
       )}
 
       {/* One toolbar: search, what to show, type, floor */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SearchField id="site-search" className="order-1 min-w-0 flex-1 sm:w-72 sm:flex-none" placeholder="Asset ID, make, serial" value={q} onChange={setQ} />
-        {staff && <Button variant={selecting ? 'dark' : 'secondary'} className="order-2 !h-11 sm:order-last sm:ml-auto" icon={<SquareCheck className="h-4 w-4" />}
+        {staff && <Button variant={selecting ? 'dark' : 'secondary'} className="order-2 !hidden !h-11 sm:order-last sm:ml-auto sm:!inline-flex" icon={<SquareCheck className="h-4 w-4" />}
           onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}>{selecting ? 'Done' : 'Select'}</Button>}
-        <div className={cx('order-3 grid w-full gap-2 sm:order-2 sm:flex sm:w-auto', blocks.length > 1 ? 'grid-cols-2' : 'grid-cols-3')}>
-          {blocks.length > 1 && (
-            <div className="min-w-0 sm:w-48">
-              <Select ariaLabel="Building" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={blockSel} onChange={setBlock}
-                options={[{ value: '', label: <>All buildings</>, short: <>Buildings</>, text: 'All buildings' },
-                  ...blocks.map((b) => { const ids = new Set(floors.filter((f) => (f.block ?? '').trim() === b).map((f) => f.id)); return { value: b, label: `${blockLabel(b)} · ${assets.filter((a) => a.floorId && ids.has(a.floorId)).length}`, short: <>{blockLabel(b)}</>, text: blockLabel(b) }; })]}
-                footer={staff ? (close) => (
-                  <button type="button" onClick={() => { close(); setBuildingsOpen(true); }} className="flex min-h-[44px] w-full items-center gap-2 rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Building2 className="h-4 w-4" />Add or rename buildings</button>
-                ) : undefined} />
-            </div>
-          )}
-          <div className="min-w-0 sm:w-48">
-            <Select ariaLabel="Show" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={due} onChange={setDue}
-              options={[{ value: '', label: <>All units · {assets.length}</>, short: <>All {assets.length}</>, text: 'All units' }, { value: 'todo', label: <>To inspect · {kp.todo}</>, short: <>To do {kp.todo}</>, text: 'To inspect' },
-                ...(kp.missing ? [{ value: 'missing', label: <>Missing details · {kp.missing}</>, short: <>Missing {kp.missing}</>, text: 'Missing details' }] : []),
-                ...(kp.oos ? [{ value: 'oos', label: <>Needs re-test · {kp.oos}</>, short: <>Re-test {kp.oos}</>, text: 'Needs re-test' }] : [])]} />
-          </div>
-          <div className="min-w-0 sm:w-48">
-            <Select ariaLabel="Type" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={type} onChange={(v) => setType(v as EquipmentType | '')}
-              options={[{ value: '', label: <>All types</>, short: <>Types</>, text: 'All types' }, ...types.map((t) => ({ value: t, label: `${EQUIPMENT_LABELS[t]} · ${assets.filter((a) => a.equipmentType === t).length}`, text: EQUIPMENT_LABELS[t] }))]} />
-          </div>
-          <div className="min-w-0 sm:w-48">
-            <Select ariaLabel="Floor" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={floorSel} onChange={setFloor}
-              options={[{ value: '', label: <>All floors</>, short: <>Floors</>, text: 'All floors' }, ...floors.filter((f) => !blockSel || (f.block ?? '').trim() === blockSel).map((f) => ({ value: f.id, label: `${blockSel ? f.name : floorLabel(f)} · ${assets.filter((a) => a.floorId === f.id).length}`, short: <>{blockSel ? f.name : floorLabel(f)}</>, text: floorLabel(f) })),
-                ...(unassigned ? [{ value: UNASSIGNED, label: `No floor yet · ${unassigned}`, text: 'No floor yet' }] : [])]}
-              footer={staff ? (close) => (
-                <div className="flex flex-col">
-                  <button type="button" data-add-one-floor onClick={() => { close(); setFloorEdit({ name: '', block: blockSel || (blocks.length === 1 ? blocks[0] : '') }); }} className="flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-[10px] px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><Plus className="h-4 w-4" />Add a floor</button>
-                  <button type="button" onClick={() => { close(); setFloorsOpen(true); }} className="flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-[10px] px-3 text-[14px] font-medium text-slate-600 hover:bg-black/[.05]"><Layers className="h-4 w-4" />Add many floors</button>
-                </div>
-              ) : undefined} />
-          </div>
+        <div className="order-3 hidden w-full sm:order-2 sm:block sm:w-52">
+          <Select ariaLabel="Show" className="!h-11 !py-0 !px-3 text-[15px] sm:!px-3.5" value={due} onChange={setDue}
+            options={[{ value: '', label: <>All units · {assets.length}</>, short: <>All units · {assets.length}</>, text: 'All units' }, { value: 'todo', label: <>To inspect · {kp.todo}</>, short: <>To inspect · {kp.todo}</>, text: 'To inspect' },
+              ...(kp.missing ? [{ value: 'missing', label: <>Missing details · {kp.missing}</>, short: <>Missing details · {kp.missing}</>, text: 'Missing details' }] : []),
+              ...(kp.oos ? [{ value: 'oos', label: <>Needs re-test · {kp.oos}</>, short: <>Needs re-test · {kp.oos}</>, text: 'Needs re-test' }] : [])]} />
         </div>
       </div>
 
+      {visible.length === 0 ? <Card><Empty title="No units match" /></Card> : groups.map((g) => g.items.length === 0 ? null : (
+      <div key={g.key} className="mb-4">
+        {g.title && (
+          g.key === 'other'
+            ? <button type="button" onClick={() => setShowOther(!showOther)} className="mb-2 flex items-center gap-1.5 px-1 text-[13px] font-semibold uppercase tracking-[0.04em] text-slate-500">{g.title} · {g.items.length}<ChevronDown className={cx('h-4 w-4 transition', showOther && 'rotate-180')} /></button>
+            : <div className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-[0.04em] text-slate-500">{g.title} · {g.items.length}</div>
+        )}
+        {(g.key !== 'other' || showOther) && (
       <Card className="overflow-hidden">
-        {visible.length === 0 ? <Empty title="No assets match these filters" /> : (
           <ul className="divide-y divide-slate-100">
-            {visible.map((a) => {
+            {g.items.map((a) => {
               const lock = quarterLock(a);
               const retest = a.status === 'out_of_service' || a.status === 'retest_required';
               const where = [floorName(a.floorId), locName(a.locationId)].filter(Boolean).join(', ');
@@ -263,7 +263,7 @@ export function BuildingPage() {
                 </Link>
                 {!selecting && can.inspect(user.role) && (retest ? (
                   <Button size="sm" variant="danger" icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => startInspection(a)} aria-label={`Re-test ${a.assetTag}`}>
-                    <span className="hidden sm:inline">Re-test</span>
+                    <span>Re-test</span>
                   </Button>
                 ) : lock ? (
                   <span title={`Done for ${quarterName(lock.quarter)}. The ${quarterName(lock.opens)} inspection opens on ${formatDate(lock.opens.from)}.`}
@@ -272,7 +272,7 @@ export function BuildingPage() {
                   </span>
                 ) : (
                   <Button size="sm" variant="primary" icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => startInspection(a)} aria-label={`Inspect ${a.assetTag}`}>
-                    <span className="hidden sm:inline">Inspect</span>
+                    <span>Inspect</span>
                   </Button>
                 ))}
                 {!selecting && !can.inspect(user.role) && <ChevronRight className="h-5 w-5 text-slate-300" />}
@@ -280,8 +280,10 @@ export function BuildingPage() {
               );
             })}
           </ul>
-        )}
       </Card>
+        )}
+      </div>
+      ))}
 
       {selecting && selected.size > 0 && (
         <div className="fixed inset-x-0 bottom-20 z-30 flex justify-center px-4 lg:bottom-6 lg:pl-[264px]">
@@ -309,16 +311,16 @@ export function BuildingPage() {
         {floorEdit?.id && <Button variant="ghost" className="text-rose-600" icon={<Trash2 className="h-4 w-4" />} onClick={async () => {
           if (assets.some((a) => a.floorId === floorEdit.id)) { toast('Move the assets off this floor first', 'err'); return; }
           const f = floors.find((x) => x.id === floorEdit.id)!;
-          await upsertFloor({ ...f, deleted: true }); setFloor(''); setFloorEdit(null); toast('Floor removed');
+          await upsertFloor({ ...f, deleted: true }); setHere(''); setFloorEdit(null); toast('Floor removed');
         }}>Delete</Button>}
         <Button variant="primary" className="flex-1" disabled={!floorEdit?.name.trim()} onClick={async () => {
           const existing = floors.find((x) => x.id === floorEdit!.id);
           const norm = normalizeFloor(floorEdit!.name) ?? { name: floorEdit!.name.trim(), sortOrder: floorOrder(floorEdit!.name) };
           const blockNow = (floorEdit!.block ?? '').trim();
           const same = floors.find((x) => x.id !== floorEdit!.id && x.name.toLowerCase() === norm.name.toLowerCase() && (x.block ?? '').trim().toLowerCase() === blockNow.toLowerCase());
-          if (same) { setFloor(same.id); setFloorEdit(null); toast(`${floorLabel(same)} is already there`); return; }
+          if (same) { setHere(same.id); setFloorEdit(null); toast(`${floorLabel(same)} is already there`); return; }
           const id = await upsertFloor({ id: floorEdit!.id, buildingId, clientId: building.clientId, name: norm.name, block: blockNow, sortOrder: existing && existing.name === norm.name ? existing.sortOrder : norm.sortOrder });
-          setFloor(id); setFloorEdit(null); toast(`${floorLabel({ name: norm.name, block: blockNow })} saved`);
+          setHere(id); setWalkBlock(blockNow); setFloorEdit(null); toast(`${floorLabel({ name: norm.name, block: blockNow })} saved`);
         }}>Save</Button>
       </>}>
         <div className="space-y-4">

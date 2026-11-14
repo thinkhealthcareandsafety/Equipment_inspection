@@ -18,8 +18,8 @@ function pickMime(): string {
   return options.find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) ?? '';
 }
 
-export function VoiceNotes({ notes, editable, onAdd, onRemove }: {
-  notes: VoiceNote[]; editable: boolean;
+export function VoiceNotes({ notes, editable, onAdd, onRemove, compact }: {
+  notes: VoiceNote[]; editable: boolean; compact?: boolean;
   onAdd?: (blob: Blob, seconds: number) => Promise<void>; onRemove?: (id: string) => void;
 }) {
   const toast = useToast();
@@ -72,6 +72,19 @@ export function VoiceNotes({ notes, editable, onAdd, onRemove }: {
   const stop = () => { if (mr.current && mr.current.state !== 'inactive') mr.current.stop(); };
 
   if (!editable && !notes.length) return null;
+  if (compact) return (
+    <div data-voice-notes className="space-y-2">
+      {notes.map((n) => <VoiceRow key={n.id} note={n} onRemove={editable ? onRemove : undefined} />)}
+      {editable && (rec ? (
+        <button type="button" onClick={stop} data-voice-stop className="flex h-11 w-full items-center gap-2.5 rounded-full bg-rose-600 px-4 text-[15px] font-semibold text-white active:scale-[.99]">
+          <span className="relative grid h-5 w-5 place-items-center"><span className="absolute inset-0 animate-ping rounded-full bg-white/40" /><Square className="h-3 w-3 fill-white" /></span>
+          Stop · {fmtSecs(now)}</button>
+      ) : (
+        <button type="button" onClick={start} disabled={saving} data-voice-record className="flex h-11 items-center gap-2 rounded-full bg-brand-50 px-4 text-[15px] font-semibold text-brand-700 ring-1 ring-inset ring-brand-200 active:scale-[.98] disabled:opacity-60">
+          <Mic className="h-4 w-4" />{saving ? 'Saving…' : notes.length ? 'Another' : 'Voice note'}</button>
+      ))}
+    </div>
+  );
   return (
     <div data-voice-notes>
       <div className="mb-1.5 flex items-center justify-between gap-2">

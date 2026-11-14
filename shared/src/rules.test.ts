@@ -184,3 +184,22 @@ test('final result: the inspector decides Pass or Fail; going against the checks
   assert.deepEqual(errs(old), []);
   assert.equal(assetAfterInspection(t, blank, old).status, 'out_of_service');
 });
+
+test('quick Not fit for use: no checks needed, only what is wrong; the unit goes out of service', () => {
+  const blank = { lastInspectionDate: null, previousMaintenanceDate: null } as Asset;
+  const q = make({});
+  q.checks = q.checks.map((c) => ({ ...c, status: null }));
+  q.functionalTest = emptyFunctionalTest();
+  q.result = { ...q.result, quickFail: true, overall: 'fail', overallReason: '' };
+  const errs = () => blocking(validateInspection(t, q)).map((e) => e.path);
+  assert.deepEqual(errs(), ['result.overallReason']);
+  q.result.overallReason = 'Back wheel broken';
+  assert.deepEqual(errs(), []);
+  const a = assetAfterInspection(t, blank, q);
+  assert.equal(a.status, 'out_of_service');
+  assert.equal(a.lastResult, 'fail');
+  assert.match(a.statusReason ?? '', /Back wheel broken/);
+  q.result.overall = 'pass';
+  assert.ok(errs().includes('result.overall'));
+});
+

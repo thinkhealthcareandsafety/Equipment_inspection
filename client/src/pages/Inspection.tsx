@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  ArrowRight, Check, ChevronLeft, CloudOff, Download, Ellipsis, Eye, History, Lock, PenLine, ShieldAlert, Trash2, Undo2, X,
+  ArrowRight, Check, ChevronLeft, CloudOff, Download, Ellipsis, Eye, History, Lock, MapPin, PenLine, ShieldAlert, Trash2, Undo2, X,
 } from 'lucide-react';
 import {
   addDays, blocking, canEdit, DEFAULT_TEMPLATES, deriveResult, EQUIPMENT_LABELS, formatDate, formatDateTime, FUNCTIONAL_TEST_LABELS,
@@ -30,6 +30,7 @@ import { DateField, Suggestions } from '../components/Pickers.tsx';
 import { floorLabel } from '@think/shared';
 import { suggestedOverall } from '@think/shared';
 import { VoiceNotes } from '../components/VoiceNotes.tsx';
+import { QuickFailSheet } from '../components/QuickFail.tsx';
 
 /** Plain words instead of the paper form's codes. The stored values (and the certificate) keep P / F / M / NA / RECT. */
 const STATUS_WORD: Record<CheckStatus, string> = { P: 'OK', F: 'Problem', M: 'Service', NA: 'N/A', RECT: 'Fixed' };
@@ -92,6 +93,9 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
   const floors = useLiveQuery(() => db.floors.where('buildingId').equals(initial.buildingId).toArray(), [initial.buildingId]) ?? [];
   const pending = useRef<Inspection | null>(null);
   const saving = useRef(false);
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const timer = useRef<number>(undefined);
   const editable = canEdit(insp, user.role, user.id);
 
@@ -248,28 +252,44 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
               </div>
               <button onClick={() => setEditDetails(!editDetails)} className="shrink-0 text-sm font-medium text-brand-700">{editDetails ? 'Done' : 'Edit details'}</button>
             </div>
-            {asset && (
+            {asset && (asset.floorId && !placeOpen ? (
+              <button type="button" onClick={() => setPlaceOpen(true)} data-place-line
+                className="mt-3 flex w-full items-center gap-2.5 rounded-[14px] bg-slate-500/[.06] px-3.5 py-2.5 text-left active:scale-[.99]">
+                <MapPin className="h-4 w-4 shrink-0 text-brand-600" />
+                <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{floorLabel(floors.find((f) => f.id === asset.floorId)) || h.siteLocationDepartment}</span>
+                <span className="shrink-0 text-[14px] font-semibold text-brand-700">Change</span>
+              </button>
+            ) : (
               <div className="mt-4 rounded-[16px] bg-slate-500/[.05] p-3.5 sm:p-4">
                 <UnitPlace site={{ id: insp.buildingId, clientId: insp.clientId }} floors={floors} floorId={asset.floorId}
                   onPick={async (f) => {
                     await updateAsset(asset, { floorId: f.id, locationId: null });
                     update((d) => ({ ...d, header: { ...d.header, siteLocationDepartment: floorLabel(f) } }));
+                    setPlaceOpen(false);
                   }} />
               </div>
+            ))}
+            {(noteOpen || h.notes) && (
+              <label className="mt-4 block" data-notes>
+                <span className="label">Note</span>
+                <textarea autoFocus={!h.notes} className="input min-h-[52px] resize-y leading-snug" rows={2} maxLength={1000} value={h.notes ?? ''}
+                  onChange={(ev) => update((d) => ({ ...d, header: { ...d.header, notes: ev.target.value } }))}
+                  placeholder="Anything worth noting: where it was kept, who was there, parts needed…" />
+              </label>
             )}
-            <label className="mt-4 block" data-notes>
-              <span className="label">Notes <span className="font-normal text-slate-400">(optional)</span></span>
-              <textarea className="input min-h-[52px] resize-y leading-snug" rows={2} maxLength={1000} value={h.notes ?? ''}
-                onChange={(ev) => update((d) => ({ ...d, header: { ...d.header, notes: ev.target.value } }))}
-                placeholder="Anything worth noting: where it was kept, who was there, parts needed…" />
-            </label>
-            <div className="mt-4">
-              <VoiceNotes notes={insp.voiceNotes ?? []} editable
+            <div className="mt-3 flex items-start gap-2">
+              {!(noteOpen || h.notes) && (
+                <button type="button" onClick={() => setNoteOpen(true)} data-add-note
+                  className="flex h-11 shrink-0 items-center gap-2 rounded-full bg-black/[.05] px-4 text-[15px] font-semibold text-slate-700 active:scale-[.98]"><PenLine className="h-4 w-4" />Add note</button>
+              )}
+              <div className="min-w-0 flex-1">
+              <VoiceNotes compact notes={insp.voiceNotes ?? []} editable
                 onAdd={async (blob, seconds) => {
                   const id = await addPhoto(insp, null, blob, user);
                   update((d) => ({ ...d, voiceNotes: [...(d.voiceNotes ?? []), { id, seconds, at: new Date().toISOString(), by: user.name }] }));
                 }}
                 onRemove={(id) => update((d) => ({ ...d, voiceNotes: (d.voiceNotes ?? []).filter((v) => v.id !== id) }))} />
+              </div>
             </div>
             {!editDetails && missingHeader.length > 0 && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -290,8 +310,22 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
                 <div className="text-[19px] font-bold tracking-[-0.02em]">Checks</div>
                 <div className="text-[13px] text-slate-500">OK or Problem for each line. <span className="whitespace-nowrap">More: Service, N/A, Fixed</span></div>
               </div>
-              <Button size="sm" variant="dark" className="shrink-0 whitespace-nowrap" icon={<Check className="h-4 w-4" />} disabled={answered === t.checks.length} onClick={allPass}>Rest OK</Button>
+              <Button size="sm" variant="dark" className="!hidden shrink-0 whitespace-nowrap sm:!inline-flex" icon={<Check className="h-4 w-4" />} disabled={answered === t.checks.length || !!insp.result.quickFail} onClick={allPass}>Rest OK</Button>
             </div>
+            <div className="grid grid-cols-2 gap-2 px-4 pb-3 sm:hidden">
+              <Button variant="dark" className="w-full whitespace-nowrap" icon={<Check className="h-4 w-4" />} disabled={answered === t.checks.length || !!insp.result.quickFail} onClick={allPass}>Rest OK</Button>
+              <Button variant="danger" className="w-full whitespace-nowrap" icon={<X className="h-5 w-5" strokeWidth={2.6} />} onClick={() => setQuickOpen(true)} data-quick-fail>Not fit for use</Button>
+            </div>
+            <div className="hidden justify-end px-5 pb-3 sm:flex">
+              <button type="button" onClick={() => setQuickOpen(true)} data-quick-fail-desktop className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-rose-600 hover:underline"><X className="h-4 w-4" />Not fit for use (quick)</button>
+            </div>
+            {insp.result.quickFail && (
+              <div data-quick-banner className="mx-4 mb-3 flex items-start gap-3 rounded-[14px] bg-rose-600 p-3.5 text-white sm:mx-5">
+                <X className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.6} />
+                <div className="min-w-0 flex-1"><div className="font-semibold">Not fit for use</div><div className="text-[14px] text-white/90">{insp.result.overallReason}</div></div>
+                <button type="button" className="shrink-0 rounded-full bg-white/20 px-3 py-1 text-[13px] font-semibold" onClick={() => update((d) => ({ ...d, result: { ...d.result, quickFail: false, overall: null, overallReason: '' } }))}>Undo</button>
+              </div>
+            )}
             <div className="divide-y divide-slate-100">
               {t.checks.map((item) => (
                 <CheckRow key={item.no} item={item} e={insp.checks.find((c) => c.no === item.no)!} onSet={(p) => setCheck(item.no, p)}
@@ -370,6 +404,8 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
         </div>
       )}
 
+      <QuickFailSheet open={quickOpen} onClose={() => setQuickOpen(false)} tag={insp.header.equipmentAssetId}
+        onConfirm={(reason) => { update((d) => ({ ...d, result: { ...d.result, quickFail: true, overall: 'fail', overallReason: reason } })); setQuickOpen(false); window.setTimeout(() => setSignOpen(true), 150); }} />
       <FloorsSheet open={floorsOpen} onClose={() => setFloorsOpen(false)} building={{ id: insp.buildingId, clientId: insp.clientId }} floors={floors} />
       <SignSheet open={signOpen} onClose={() => setSignOpen(false)} name={h.technician || user.name} savedSig={loadSig(h.technician || user.name)} onSign={submit} />
 
