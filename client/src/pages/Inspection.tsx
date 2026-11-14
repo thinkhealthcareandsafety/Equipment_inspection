@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  ArrowRight, Check, ChevronLeft, CloudOff, Download, Ellipsis, Eye, History, Lock, MapPin, PenLine, ShieldAlert, Trash2, Undo2, X,
+  ArrowRight, Check, ChevronLeft, CloudOff, Download, Ellipsis, Eye, Hammer, History, Lock, MapPin, PenLine, ShieldAlert, Trash2, Undo2, Wrench, X,
 } from 'lucide-react';
 import {
   addDays, blocking, canEdit, DEFAULT_TEMPLATES, deriveResult, EQUIPMENT_LABELS, formatDate, formatDateTime, FUNCTIONAL_TEST_LABELS,
@@ -308,7 +308,7 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
             <div className="flex items-center justify-between gap-3 border-b-[0.5px] border-black/10 px-4 py-3 sm:px-5">
               <div>
                 <div className="text-[19px] font-bold tracking-[-0.02em]">Checks</div>
-                <div className="text-[13px] text-slate-500">OK or Problem for each line. <span className="whitespace-nowrap">More: Service, N/A, Fixed</span></div>
+                <div className="text-[13px] text-slate-500">Tap ✓ if fine, ✕ if not.</div>
               </div>
               <Button size="sm" variant="dark" className="!hidden shrink-0 whitespace-nowrap sm:!inline-flex" icon={<Check className="h-4 w-4" />} disabled={answered === t.checks.length || !!insp.result.quickFail} onClick={allPass}>Rest OK</Button>
             </div>
@@ -448,67 +448,58 @@ function CheckRow({ item, e, onSet, onPhoto, statusError, remarkError }: {
   item: ChecklistTemplate['checks'][number]; e: CheckEntry; onSet: (p: Partial<CheckEntry>) => void; onPhoto: (b: Blob) => void;
   statusError?: string; remarkError?: string;
 }) {
-  const [more, setMore] = useState(e.status === 'M' || e.status === 'NA' || e.status === 'RECT');
+  // One line per check: ✓ or ✕. ✕ opens the kinds of "not OK" (Problem, Service, N/A, Fixed) and the remark.
   const [noteOpen, setNoteOpen] = useState(false);
-  const needsRemark = e.status === 'F' || e.status === 'M' || e.status === 'RECT';
-  // Two big answers cover almost every line; the rarer ones sit under More.
-  const big = (st: 'P' | 'F') => (
-    <button key={st} type="button" onClick={() => { haptic(); onSet({ status: st }); }} title={STATUS_HINT[st]} aria-pressed={e.status === st}
-      className={cx('flex h-[52px] flex-1 items-center justify-center gap-1.5 rounded-[12px] px-2 text-[17px] font-semibold transition duration-150 active:scale-95',
-        e.status === st ? STATUS_STYLE[st] : 'bg-black/[.05] text-slate-700 hover:bg-black/[.08]')}>
-      {st === 'P' ? <Check className="h-5 w-5" strokeWidth={2.6} /> : <X className="h-5 w-5" strokeWidth={2.6} />}{STATUS_WORD[st]}
-    </button>
-  );
-  const small = (st: 'M' | 'NA' | 'RECT', disabled = false) => (
-    <button key={st} type="button" disabled={disabled} onClick={() => { haptic(); onSet({ status: st }); }} title={STATUS_HINT[st]} aria-pressed={e.status === st}
-      className={cx('h-10 flex-1 rounded-[10px] px-2 text-[14px] font-semibold transition duration-150 active:scale-95 disabled:opacity-30',
-        e.status === st ? STATUS_STYLE[st] : 'bg-black/[.05] text-slate-600 hover:bg-black/[.08]')}>
-      {st === 'M' ? 'Service' : st === 'NA' ? 'N/A' : 'Fixed'}
-    </button>
-  );
+  const notOk = !!e.status && e.status !== 'P';
+  const set = (st: CheckStatus) => { haptic(); onSet({ status: st }); };
+  const xIcon = e.status === 'M' ? <Wrench className="h-5 w-5" strokeWidth={2.4} /> : e.status === 'NA' ? <span className="text-[12px] font-bold">N/A</span>
+    : e.status === 'RECT' ? <Hammer className="h-5 w-5" strokeWidth={2.4} /> : <X className="h-5 w-5" strokeWidth={2.6} />;
+  const round = 'grid h-11 w-11 shrink-0 place-items-center rounded-full transition duration-150 active:scale-90';
   return (
-    <div id={`chk-${item.no}`} className={cx('px-4 py-3 sm:px-5', e.status === 'F' && 'bg-rose-50/60', statusError && 'bg-rose-50')}>
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-4">
-        <div className="flex min-w-0 flex-1 gap-3">
-          <span className="w-5 shrink-0 pt-0.5 text-right text-sm font-semibold text-slate-400 tabular">{item.no}</span>
-          <div className="min-w-0 text-[15px] leading-snug text-slate-800">
-            {item.label}
-            {item.safetyCritical && <ShieldAlert className="ml-1 inline h-4 w-4 -translate-y-px text-rose-500" aria-label="Safety-critical" />}
-          </div>
-        </div>
-        <div className="pl-8 sm:w-80 sm:pl-0">
-          <div className="flex gap-2">
-            {big('P')}{big('F')}
-            {!more && (
-              <button type="button" onClick={() => setMore(true)} className="flex h-[52px] w-12 shrink-0 flex-col items-center justify-center rounded-[12px] bg-black/[.05] text-slate-500 hover:bg-black/[.08] active:scale-95" title="Service needed, not applicable, or fixed on the spot">
-                <Ellipsis className="h-5 w-5" /><span className="mt-0.5 text-[10px] font-medium">More</span>
-              </button>
-            )}
-          </div>
-          {more && (
-            <div className="mt-2 flex gap-1.5">
-              {small('M')}{small('NA', !item.allowNA)}{small('RECT')}
-              <button type="button" onClick={() => { haptic(); setNoteOpen(true); }} aria-label="Add a note" title="Add a note to this line"
-                className={cx('grid h-10 w-10 shrink-0 place-items-center rounded-[10px] transition active:scale-95', noteOpen || e.remark ? 'bg-brand-600 text-white' : 'bg-black/[.05] text-slate-600 hover:bg-black/[.08]')}>
-                <PenLine className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-        </div>
+    <div id={`chk-${item.no}`} className={cx('px-4 py-2.5 sm:px-5', e.status === 'F' && 'bg-rose-50/60', statusError && 'bg-rose-50')}>
+      <div className="flex items-center gap-3">
+        <span className="w-5 shrink-0 text-right text-[13px] font-semibold text-slate-400 tabular">{item.no}</span>
+        <button type="button" onClick={() => setNoteOpen(!noteOpen)} className="min-w-0 flex-1 py-1 text-left text-[15px] leading-snug text-slate-800" title="Tap to add a note">
+          {item.label}
+          {item.safetyCritical && <ShieldAlert className="ml-1 inline h-4 w-4 -translate-y-px text-rose-500" aria-label="Safety-critical" />}
+        </button>
+        <button type="button" onClick={() => set('P')} aria-pressed={e.status === 'P'} aria-label={`${item.no} OK`} title={STATUS_HINT.P} data-ok
+          className={cx(round, e.status === 'P' ? 'bg-emerald-600 text-white shadow-[0_6px_14px_-6px_rgb(5_150_105/0.7)]' : 'bg-black/[.05] text-slate-400 hover:bg-black/[.08]')}>
+          <Check className="h-5 w-5" strokeWidth={2.8} />
+        </button>
+        <button type="button" onClick={() => { if (!notOk) set('F'); }} aria-pressed={notOk} aria-label={`${item.no} Not OK`} title="Not OK" data-notok
+          className={cx(round, notOk ? STATUS_STYLE[e.status!] : 'bg-black/[.05] text-slate-400 hover:bg-black/[.08]')}>
+          {xIcon}
+        </button>
       </div>
+      {notOk && (
+        <div className="mt-2 space-y-2 pl-8">
+          <div className="flex gap-1.5" data-notok-kinds>
+            {(['F', 'M', 'NA', 'RECT'] as const).map((st) => (
+              <button key={st} type="button" disabled={st === 'NA' && !item.allowNA} onClick={() => set(st)} aria-pressed={e.status === st} title={STATUS_HINT[st]}
+                className={cx('h-9 flex-1 rounded-full text-[13.5px] font-semibold transition active:scale-95 disabled:opacity-30',
+                  e.status === st ? STATUS_STYLE[st] : 'bg-black/[.05] text-slate-600')}>{STATUS_WORD[st]}</button>
+            ))}
+          </div>
+          {e.status !== 'NA' && (
+            <input autoFocus={!e.remark} className={cx('input', remarkError && 'input-error')} value={e.remark} onChange={(ev) => onSet({ remark: ev.target.value })}
+              placeholder={e.status === 'F' ? 'What is the problem? (required)' : e.status === 'M' ? 'What maintenance is needed? (required)' : 'What did you fix? (required)'} />
+          )}
+          <PhotoStrip photoIds={e.photoIds} onAdd={onPhoto} onRemove={(id) => onSet({ photoIds: e.photoIds.filter((x) => x !== id) })} />
+          {e.status === 'F' && item.safetyCritical && <div className="text-xs font-medium text-rose-700">Safety check: the unit goes out of service when you submit.</div>}
+        </div>
+      )}
+      {!notOk && (noteOpen || !!e.remark || e.photoIds.length > 0) && (
+        <div className="mt-2 space-y-2 pl-8">
+          <input autoFocus={noteOpen && !e.remark} className="input" value={e.remark} onChange={(ev) => onSet({ remark: ev.target.value })} placeholder="Note (optional)" />
+          <PhotoStrip photoIds={e.photoIds} onAdd={onPhoto} onRemove={(id) => onSet({ photoIds: e.photoIds.filter((x) => x !== id) })} />
+        </div>
+      )}
       {item.measurement && (
         <div className="mt-2 flex items-center gap-2 pl-8 text-sm text-slate-500">
           {item.measurement.label}
           <input type="number" inputMode="decimal" className="input h-9 w-24 py-1" value={e.measurement ?? ''} onChange={(ev) => onSet({ measurement: ev.target.value === '' ? null : Number(ev.target.value) })} />
           {item.measurement.unit}{item.measurement.hint && <span className="text-xs text-slate-400">({item.measurement.hint})</span>}
-        </div>
-      )}
-      {(needsRemark || e.photoIds.length > 0 || noteOpen || !!e.remark) && (
-        <div className="mt-3 space-y-2 pl-8">
-          <input autoFocus={(needsRemark || noteOpen) && !e.remark} className={cx('input', remarkError && 'input-error')} value={e.remark} onChange={(ev) => onSet({ remark: ev.target.value })}
-            placeholder={e.status === 'F' ? 'What is the problem? (required)' : e.status === 'M' ? 'What maintenance is needed? (required)' : e.status === 'RECT' ? 'What did you fix? (required)' : 'Note (optional)'} />
-          <PhotoStrip photoIds={e.photoIds} onAdd={onPhoto} onRemove={(id) => onSet({ photoIds: e.photoIds.filter((p) => p !== id) })} />
-          {e.status === 'F' && item.safetyCritical && <div className="text-xs font-medium text-rose-700">Safety-critical — the asset goes out of service when you submit.</div>}
         </div>
       )}
       {statusError && <div className="mt-1 pl-8 text-xs font-medium text-rose-600">{statusError}</div>}
