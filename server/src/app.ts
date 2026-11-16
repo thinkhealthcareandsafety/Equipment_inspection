@@ -5,6 +5,8 @@ import { config } from './config.ts';
 import { api } from './routes/api.ts';
 import { sync } from './routes/sync.ts';
 import { runReminders } from './services/reminders.ts';
+import { calendarFeed, calendarKey } from './services/calendarFeed.ts';
+import { getDb } from './db.ts';
 
 /** The API, with no listening, scheduling or static files, so it can run as a local server or a serverless function. */
 export function createApp() {
@@ -21,6 +23,17 @@ export function createApp() {
     const secret = process.env.CRON_SECRET;
     if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'Not authorised' });
     res.json(await runReminders());
+  });
+
+  // Planned visits as a calendar feed for Zoho / Google / phone calendars. The secret key in the link is the access.
+  app.get('/api/calendar/:file', async (req, res, next) => {
+    try {
+      if (req.params.file !== `${calendarKey()}.ics`) return res.status(404).send('Not found');
+      res.set('Content-Type', 'text/calendar; charset=utf-8');
+      res.set('Cache-Control', 'no-cache, max-age=0');
+      res.set('Content-Disposition', 'inline; filename="think-inspect-visits.ics"');
+      res.send(await calendarFeed(await getDb()));
+    } catch (e) { next(e); }
   });
 
   app.use('/api/sync', sync);

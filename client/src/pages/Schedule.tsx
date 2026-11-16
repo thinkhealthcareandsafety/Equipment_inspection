@@ -4,7 +4,8 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CalendarDays, CalendarPlus, Pencil } from 'lucide-react';
+import { CalendarCheck2, CalendarDays, CalendarPlus, Pencil } from 'lucide-react';
+import { CalendarSheet } from '../components/CalendarSheet.tsx';
 import {
   addDays, dayLabel, diffDays, formatDate, quarterLabel, quarterLength, quarterName, quarterOf, shiftQuarter, todayISO, weekday,
   type Building, type Visit, peopleLabel
@@ -20,6 +21,7 @@ type Plan = { building: Building; visit?: Visit } | null;
 export function Schedule() {
   const data = useAllData();
   const [plan, setPlan] = useState<Plan>(null);
+  const [calOpen, setCalOpen] = useState(false);
   const report = useMemo(() => data && buildReport(data, EMPTY_FILTERS, 'building'), [data]);
   if (!data || !report) return <Skeleton />;
 
@@ -45,7 +47,9 @@ export function Schedule() {
 
   return (
     <div className="mx-auto max-w-[1400px]">
-      <PageHeader title="Schedule" subtitle={`${quarterLabel(q)} · ${report.daysLeft} days left. Plan which site is inspected when, and who goes.`} />
+      <PageHeader title="Schedule" subtitle={`${quarterLabel(q)} · ${report.daysLeft} days left. Plan which site is inspected when, and who goes.`}
+        actions={<Button icon={<CalendarCheck2 className="h-4 w-4" />} onClick={() => setCalOpen(true)} data-calendar-button>Add to Zoho Calendar</Button>} />
+      <CalendarSheet open={calOpen} onClose={() => setCalOpen(false)} />
 
       <QuarterStrip q={q} today={today} visits={planned.filter((v) => v.date <= q.to)} names={bById} />
 

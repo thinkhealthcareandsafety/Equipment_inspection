@@ -129,7 +129,7 @@ function ThisQuarter({ data, report, byCity }: { data: AllData; report: Report; 
           <Kpi to="/reports?view=done" label="Done" value={done} sub={`of ${total} units · ${pct}%`} tone={done ? 'green' : 'muted'} bar={share} barTone="green" />
           <Kpi to="/reports?view=due" label="To inspect" value={todo} sub={`at ${sitesWithWork} ${sitesWithWork === 1 ? 'site' : 'sites'}`} tone={closing ? 'amber' : 'ink'} bar={total ? todo / total : 0} barTone={closing ? 'amber' : 'slate'} />
           <Kpi to="/reports?view=oos" label="Do not use" value={k.outOfService} sub="out of service" tone={k.outOfService ? 'red' : 'muted'} bar={total ? k.outOfService / total : 0} barTone="red" />
-          <Kpi to="/reports?view=defects" label="Problems" value={k.openDefects} sub={k.openDefects ? `${k.safetyCritical} on safety checks` : 'none open'} tone={k.openDefects ? 'red' : 'muted'} bar={total ? withDefects / total : 0} barTone="red" />
+          <Kpi to="/reports?view=defects" label="Faults to repair" value={k.openDefects} sub={k.openDefects ? `on the ${withDefects} failed unit${withDefects === 1 ? '' : 's'}` : 'none'} tone={k.openDefects ? 'red' : 'muted'} bar={total ? withDefects / total : 0} barTone="red" />
           <Kpi to="/sites" label="Sites finished" value={sitesDone} sub={`of ${report.groups.length} sites`} tone={sitesDone ? 'green' : 'muted'} bar={sitesDone / sitesTotal} barTone="green" />
           <Kpi to="/schedule" label="Visits planned" value={upcoming.length} sub={unplanned ? `${unplanned} ${unplanned === 1 ? 'site' : 'sites'} not planned` : 'every site planned'} tone="ink"
             bar={sitesWithWork ? (sitesWithWork - unplanned) / sitesWithWork : 1} barTone="brand" />

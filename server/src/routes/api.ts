@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import multer from 'multer';
 import { slugCode, uuid } from '@think/shared';
 import { audit, getDb } from '../db.ts';
+import { calendarUrl } from '../services/calendarFeed.ts';
 import { codeMatches, requireAuth, requireRole, scope, teamUser } from '../lib/auth.ts';
 import { commitInventory, previewInventory } from '../services/inventory.ts';
 import { runReminders } from '../services/reminders.ts';
@@ -24,6 +25,9 @@ api.post('/auth/login', async (req, res) => {
 
 api.use(requireAuth);
 api.get('/auth/me', (req, res) => res.json(req.user));
+
+/** The calendar feed link (see services/calendarFeed.ts). */
+api.get('/calendar-link', (_req, res) => res.json({ url: calendarUrl() }));
 
 // ---------- photos ----------
 api.get('/photos/:id', async (req, res) => {
