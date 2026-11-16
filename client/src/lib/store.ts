@@ -222,10 +222,10 @@ export async function nextDueOnFloor(current: Asset): Promise<Asset | null> {
 }
 
 /** Plans (or re-plans) a visit to a site. Everyone sees it after the next sync. */
-export async function saveVisit(v: Pick<Visit, 'buildingId' | 'clientId' | 'date' | 'inspector' | 'note'> & { id?: string }, user: User): Promise<Visit> {
+export async function saveVisit(v: Pick<Visit, 'buildingId' | 'clientId' | 'date' | 'time' | 'inspector' | 'note'> & { id?: string }, user: User): Promise<Visit> {
   const prev = v.id ? await db.visits.get(v.id) : undefined;
   const doc: Visit = {
-    id: v.id ?? uuid(), clientId: v.clientId, buildingId: v.buildingId, date: v.date, inspector: v.inspector.trim(), note: v.note.trim(),
+    id: v.id ?? uuid(), clientId: v.clientId, buildingId: v.buildingId, date: v.date, time: v.time ?? '', inspector: v.inspector.trim(), note: v.note.trim(),
     status: 'planned', createdBy: prev?.createdBy ?? user.id, createdByName: prev?.createdByName ?? user.name, updatedAt: new Date().toISOString(),
   };
   await db.visits.put(doc);

@@ -18,7 +18,7 @@ export const toDocument = (r: Row): SiteDocument => ({
 });
 
 export const toVisit = (r: Row): Visit => ({
-  id: r.id, clientId: r.client_id, buildingId: r.building_id, date: r.visit_date, inspector: r.inspector ?? '', note: r.note ?? '',
+  id: r.id, clientId: r.client_id, buildingId: r.building_id, date: r.visit_date, time: r.visit_time ?? '', inspector: r.inspector ?? '', note: r.note ?? '',
   status: r.status === 'cancelled' ? 'cancelled' : 'planned', createdBy: r.created_by, createdByName: r.created_by_name ?? '',
   updatedAt: iso(r.updated_at)!, seq: num(r.seq),
 });

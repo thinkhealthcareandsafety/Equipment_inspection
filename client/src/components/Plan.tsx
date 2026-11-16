@@ -6,12 +6,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CalendarCheck2, Check, Mail, MessageCircle, Pencil, Phone, Plus, Trash2, UserRound } from 'lucide-react';
 import {
   addDays, dayLabel, formatDate, quarterName, quarterOf, shiftQuarter, todayISO, uuid, weekday,
-  type Building, type SiteContact, type Visit, joinPeople, peopleLabel, visitPeople } from '@think/shared';
+  type Building, type SiteContact, type Visit, joinPeople, peopleLabel, timeLabel, visitPeople, visitTime } from '@think/shared';
+
 import { useServerInfo, useTeam, useUser } from '../lib/hooks.ts';
 import { cancelVisit, saveSiteContacts, saveVisit } from '../lib/store.ts';
 import { Button, cx, Field, haptic, Sheet, useToast } from './ui.tsx';
 import { useDialogs } from './Dialogs.tsx';
 import { DateField } from './Pickers.tsx';
+const TIMES = ['09:00', '10:00', '11:00', '12:00', '14:00', '15:00', '16:00'];
 
 // ---------- visits ----------
 
@@ -51,10 +53,11 @@ export function ScheduleSheet({ open, onClose, building, visit, left, onSaved }:
   const q = quarterOf(today);
   const last = shiftQuarter(q, 1).to; // plan up to the end of next quarter
   const [date, setDate] = useState(visit?.date ?? '');
+  const [time, setTime] = useState(visitTime(visit?.time));
   const [inspector, setInspector] = useState(visit?.inspector ?? '');
   const [note, setNote] = useState(visit?.note ?? '');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setDate(visit?.date ?? ''); setInspector(visit?.inspector ?? ''); setNote(visit?.note ?? ''); } }, [open, visit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setDate(visit?.date ?? ''); setTime(visitTime(visit?.time)); setInspector(visit?.inspector ?? ''); setNote(visit?.note ?? ''); } }, [open, visit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The next three weeks, without Sundays.
   const days = useMemo(() => Array.from({ length: 24 }, (_, i) => addDays(today, i)).filter((d) => weekday(d) !== 'Sun').slice(0, 18), [today]);
@@ -77,8 +80,8 @@ export function ScheduleSheet({ open, onClose, building, visit, left, onSaved }:
     if (!valid) return;
     setBusy(true);
     try {
-      const v = await saveVisit({ id: visit?.id, buildingId: building.id, clientId: building.clientId, date, inspector, note }, user);
-      toast(`${building.name}: visit planned for ${dayLabel(date, today)}`);
+      const v = await saveVisit({ id: visit?.id, buildingId: building.id, clientId: building.clientId, date, time, inspector, note }, user);
+      toast(`${building.name}: visit planned for ${dayLabel(date, today)}, ${timeLabel(time)}`);
       onSaved?.(v); onClose();
     } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
   };
@@ -92,7 +95,7 @@ export function ScheduleSheet({ open, onClose, building, visit, left, onSaved }:
     <Sheet open={open} onClose={onClose} title={visit ? 'Change visit' : 'Plan a visit'} footer={<>
       {visit && <Button variant="ghost" className="text-rose-600" icon={<Trash2 className="h-4 w-4" />} onClick={cancel}>Cancel visit</Button>}
       <Button variant="primary" className="flex-1" disabled={!valid || busy} icon={<CalendarCheck2 className="h-5 w-5" />} onClick={save}>
-        {date ? `Plan for ${dayLabel(date, today)}` : 'Pick a day'}
+        {date ? `Plan for ${dayLabel(date, today)}, ${timeLabel(time)}` : 'Pick a day'}
       </Button>
     </>}>
       <div className="-mt-1 mb-4 text-[15px] text-slate-500">
@@ -119,6 +122,21 @@ export function ScheduleSheet({ open, onClose, building, visit, left, onSaved }:
         <span className="shrink-0 whitespace-nowrap text-[14px] text-slate-500">Or another day</span>
         <div className="min-w-0 max-w-[260px] flex-1"><DateField compact ariaLabel="Another day" placeholder="Pick from calendar" min={today} max={last} value={days.includes(date) ? '' : date} onChange={(v) => v && setDate(v)} /></div>
       </div>
+      <div className="mt-5" />
+      <Field label="Time" group>
+        <div className="flex flex-wrap gap-2" data-times>
+          {TIMES.map((t) => (
+            <button key={t} type="button" aria-pressed={t === time} data-time={t} onClick={() => { haptic(); setTime(t); }}
+              className={cx('h-10 rounded-full px-3.5 text-[15px] font-semibold tabular transition active:scale-95',
+                t === time ? 'bg-brand-600 text-white shadow-[0_6px_16px_-6px_rgb(13_143_122/0.7)]' : 'bg-black/[.045] text-slate-800 hover:bg-black/[.07]')}>{timeLabel(t)}</button>
+          ))}
+          <label className={cx('flex h-10 items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold', TIMES.includes(time) ? 'bg-black/[.045] text-slate-500' : 'bg-brand-600 text-white')}>
+            Other
+            <input type="time" step={900} value={time} onChange={(e) => e.target.value && setTime(e.target.value)} aria-label="Other time" data-time-other
+              className="w-[92px] bg-transparent text-[15px] outline-none [color-scheme:light]" />
+          </label>
+        </div>
+      </Field>
       {inNext && <p className="mt-2 rounded-[12px] bg-sky-500/[.1] px-3 py-2 text-[14px] text-sky-800">This day is in {quarterName(shiftQuarter(q, 1))}. Its inspections open on {formatDate(shiftQuarter(q, 1).from)}.</p>}
 
       <div className="mt-5" />

@@ -121,6 +121,8 @@ export interface Visit {
   clientId: string;
   buildingId: string;
   date: string; // YYYY-MM-DD
+  /** Start time 'HH:MM' (India time); '' on visits planned before times existed (treated as 10:00). */
+  time?: string;
   inspector: string; // team member's name, '' when not decided yet
   note: string;
   status: 'planned' | 'cancelled';

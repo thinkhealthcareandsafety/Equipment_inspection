@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Building2, CalendarPlus, Check, ChevronDown, ChevronRight, ClipboardCheck, Ellipsis, Factory, FileText, Phone, Plus, SquareCheck, Trash2, X } from 'lucide-react';
 import {
-  dayLabel, daysLeftIn, EQUIPMENT_LABELS, formatDate, missingDetails, needsInspection, quarterLabel, quarterLock, quarterName, quarterOf, type Asset, type EquipmentType, peopleLabel
+  dayLabel, daysLeftIn, EQUIPMENT_LABELS, formatDate, missingDetails, needsInspection, quarterLabel, quarterLock, quarterName, quarterOf, type Asset, type EquipmentType, peopleLabel, timeLabel
 } from '@think/shared';
 import { db } from '../lib/db.ts';
 import { can, useDismissed, useUser } from '../lib/hooks.ts';
@@ -185,7 +185,7 @@ export function BuildingPage() {
             <button type="button" onClick={() => setPlanOpen(true)} data-next-visit className="flex w-full items-center gap-3 text-left transition active:opacity-70">
               <DateTile date={visit.date} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[16px] font-semibold">{dayLabel(visit.date)}{visit.inspector ? ` · ${peopleLabel(visit.inspector, true)}` : ''}</span>
+                <span className="block truncate text-[16px] font-semibold">{dayLabel(visit.date)}, {timeLabel(visit.time)}{visit.inspector ? ` · ${peopleLabel(visit.inspector, true)}` : ''}</span>
                 <span className="block truncate text-[14px] text-slate-500">{visit.note || (visit.inspector ? 'Planned' : 'Inspector not decided yet')}</span>
               </span>
               <span className="shrink-0 text-[15px] font-semibold text-brand-700">Change</span>

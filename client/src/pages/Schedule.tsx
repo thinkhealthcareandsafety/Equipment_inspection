@@ -8,7 +8,7 @@ import { CalendarCheck2, CalendarDays, CalendarPlus, Pencil } from 'lucide-react
 import { CalendarSheet } from '../components/CalendarSheet.tsx';
 import {
   addDays, dayLabel, diffDays, formatDate, quarterLabel, quarterLength, quarterName, quarterOf, shiftQuarter, todayISO, weekday,
-  type Building, type Visit, peopleLabel
+  type Building, type Visit, peopleLabel, timeLabel
 } from '@think/shared';
 import { useAllData } from '../lib/hooks.ts';
 import { buildReport, EMPTY_FILTERS } from '../lib/reports.ts';
@@ -123,7 +123,7 @@ function VisitRow({ v, b, left, past, onEdit }: { v: Visit; b: Building; left: n
       <Link to={`/sites/${b.id}`} className="min-w-0 flex-1">
         <div className="truncate text-[17px] font-semibold tracking-[-0.01em]">{b.name} <span className="font-normal text-slate-500">· {b.city}</span></div>
         <div className="truncate text-[14px] text-slate-500">
-          {peopleLabel(v.inspector) || 'Inspector not decided'} · <span className={left === 0 ? 'font-medium text-emerald-600' : ''}>{left === 0 ? 'all done' : `${left} to inspect`}</span>
+          <b className="font-semibold text-slate-700" data-visit-time>{timeLabel(v.time)}</b> · {peopleLabel(v.inspector) || 'Inspector not decided'} · <span className={left === 0 ? 'font-medium text-emerald-600' : ''}>{left === 0 ? 'all done' : `${left} to inspect`}</span>
         </div>
         {v.note && <div className="truncate text-[13px] text-slate-400">{v.note}</div>}
       </Link>

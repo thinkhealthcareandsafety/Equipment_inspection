@@ -220,11 +220,12 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
       if (!b) throw new OpError('not_found', 'Site not found');
       if (!isISODate(p.date)) throw new OpError('invalid', 'Pick a date for the visit');
       const status = p.status === 'cancelled' ? 'cancelled' : 'planned';
+      const time = typeof p.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) ? p.time : '';
       const prev = (await q.query<Record<string, any>>(`SELECT * FROM visits WHERE id = $1`, [p.id])).rows[0];
-      await q.query(`INSERT INTO visits (id, client_id, building_id, visit_date, inspector, note, status, created_by, created_by_name)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-        ON CONFLICT (id) DO UPDATE SET visit_date=$4, inspector=$5, note=$6, status=$7, updated_at=now(), seq=nextval('change_seq')`,
-        [p.id, b.client_id, p.buildingId, p.date, clip(p.inspector, 300), clip(p.note, 500), status, u.id, clip(p.createdByName || u.name, 80)]);
+      await q.query(`INSERT INTO visits (id, client_id, building_id, visit_date, inspector, note, status, created_by, created_by_name, visit_time)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        ON CONFLICT (id) DO UPDATE SET visit_date=$4, inspector=$5, note=$6, status=$7, visit_time=$10, updated_at=now(), seq=nextval('change_seq')`,
+        [p.id, b.client_id, p.buildingId, p.date, clip(p.inspector, 300), clip(p.note, 500), status, u.id, clip(p.createdByName || u.name, 80), time]);
       await audit(q, { user: u, action: !prev ? 'visit.plan' : status === 'cancelled' ? 'visit.cancel' : 'visit.update', entityType: 'visit',
         entityId: p.id, clientId: b.client_id, changes: { site: p.buildingId, date: p.date, inspector: p.inspector, before: prev ? toVisit(prev) : null }, ...meta });
       const saved = toVisit((await q.query('SELECT * FROM visits WHERE id = $1', [p.id])).rows[0]);
@@ -232,7 +233,7 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
       const change: VisitChange | null = !before ? (status === 'planned' ? 'planned' : null)
         : status === 'cancelled' ? (before.status === 'planned' ? 'cancelled' : null)
         : before.status === 'cancelled' ? 'planned'
-        : before.date !== saved.date || before.inspector !== saved.inspector ? 'changed' : null;
+        : before.date !== saved.date || (before.time ?? '') !== (saved.time ?? '') || before.inspector !== saved.inspector ? 'changed' : null;
       if (change) {
         post.push(async () => {
           const db = await getDb();

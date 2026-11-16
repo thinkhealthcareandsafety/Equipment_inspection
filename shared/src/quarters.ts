@@ -129,6 +129,21 @@ export function weekday(iso: string): string {
   return WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
 }
 /** "Today", "Tomorrow", "Thu 12 Nov" (adds the year only when it differs from today's). */
+/** Visits without a time start at 10:00. */
+export const DEFAULT_VISIT_TIME = '10:00';
+export const visitTime = (t: string | null | undefined) => (t && /^\d{2}:\d{2}$/.test(t) ? t : DEFAULT_VISIT_TIME);
+/** '14:30' → '2:30 pm'. */
+export function timeLabel(t: string | null | undefined): string {
+  const [h, m] = visitTime(t).split(':').map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`;
+}
+/** Start of a visit in UTC as an iCalendar stamp (India is UTC+5:30), plus hours. */
+export function visitUtcStamp(date: string, time: string | null | undefined, plusHours = 0): string {
+  const [h, m] = visitTime(time).split(':').map(Number);
+  const ms = Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), h, m) - 330 * 60_000 + plusHours * 3600_000;
+  return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+}
+
 export function dayLabel(iso: string, today: string = todayISO()): string {
   const d = diffDays(iso, today);
   if (d === 0) return 'Today';

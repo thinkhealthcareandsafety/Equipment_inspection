@@ -183,6 +183,7 @@ ALTER TABLE buildings ADD COLUMN IF NOT EXISTS contacts jsonb NOT NULL DEFAULT '
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS geo jsonb;
 ALTER TABLE floors ADD COLUMN IF NOT EXISTS block text;
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS placement text;
+ALTER TABLE visits ADD COLUMN IF NOT EXISTS visit_time text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS documents (
   id uuid PRIMARY KEY, client_id uuid NOT NULL, building_id uuid NOT NULL REFERENCES buildings(id),

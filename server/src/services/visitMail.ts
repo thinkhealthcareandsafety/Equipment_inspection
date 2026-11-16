@@ -5,7 +5,7 @@
  * and a cancellation removes it. Needs SMTP_URL and MAIL_FROM; without them nothing is sent.
  */
 import nodemailer from 'nodemailer';
-import { formatDate, peopleLabel, placeUrl, visitPeople, quarterOf, weekday, type SiteContact, type SiteGeo, type Visit } from '@think/shared';
+import { formatDate, peopleLabel, placeUrl, timeLabel, visitPeople, visitUtcStamp, quarterOf, weekday, type SiteContact, type SiteGeo, type Visit } from '@think/shared';
 import type { Queryable } from '../db.ts';
 import { config } from '../config.ts';
 
@@ -51,7 +51,7 @@ export async function sendVisitMail(q: Queryable, visit: Visit, change: VisitCha
 
   const rows: [string, string][] = [
     ['Site', site],
-    ['Date', day(visit.date)],
+    ['Date', `${day(visit.date)}, ${timeLabel(visit.time)}`],
     [visitPeople(visit.inspector).length > 1 ? 'Inspectors' : 'Inspector', who],
     ['Units to inspect', String(units)],
     ...(contact ? [['Site contact', [contact.name, contact.role, contact.phone].filter(Boolean).join(' · ')] as [string, string]] : []),
@@ -93,7 +93,7 @@ ${change === 'cancelled' ? '' : `<tr><td style="padding:16px 24px 28px"><a href=
   const ics = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Think Healthcare and Safety//Think Inspect//EN', `METHOD:${method}`, 'BEGIN:VEVENT',
     `UID:visit-${visit.id}@think-inspect`, `SEQUENCE:${Math.floor(Date.now() / 1000)}`, `DTSTAMP:${stamp}`,
-    `DTSTART;VALUE=DATE:${ymd(visit.date)}`, `DTEND;VALUE=DATE:${ymd(next)}`,
+    `DTSTART:${visitUtcStamp(visit.date, visit.time)}`, `DTEND:${visitUtcStamp(visit.date, visit.time, 2)}`,
     `SUMMARY:${icsText(`Inspection visit: ${site}`)}`, `LOCATION:${icsText(b.address ? `${b.address}, ${b.city}` : site)}`,
     `DESCRIPTION:${icsText(rows.map(([k, v]) => `${k}: ${v}`).join('\n') + (change === 'cancelled' ? '' : `\n${link}`))}`,
     `STATUS:${change === 'cancelled' ? 'CANCELLED' : 'CONFIRMED'}`, 'TRANSP:TRANSPARENT',
