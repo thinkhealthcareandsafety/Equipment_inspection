@@ -127,12 +127,10 @@ export function Help() {
         <Card className="space-y-4 p-4 text-[15px] leading-relaxed text-slate-700 sm:p-5">
           <div className="flex gap-3 rounded-2xl bg-rose-50 p-4 text-rose-900 ring-1 ring-rose-100">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-            <div><strong>Problem on a safety-critical check (shield):</strong> when you submit, the unit becomes <strong>Out of service</strong>. Put a DO NOT USE tag on it. It stays red on Home and in Reports until a re-test passes.</div>
+            <div><strong>You choose Pass or Fail at the end.</strong> If any check is not OK the app suggests <strong>Fail</strong>, otherwise <strong>Pass</strong>. The choice is yours. <strong>Fail</strong> makes the unit red (<strong>Do not use</strong>) until it passes an inspection; <strong>Pass</strong> keeps it green.</div>
           </div>
-          <p><strong>Problem on any other check:</strong> the unit stays in service but needs a re-test.</p>
-          <p><strong>Work order / CAR number:</strong> filled in for you when there is a problem. Replace it with the repair job number if there is one.</p>
-          <p><strong>Functional test:</strong> appears once every line is answered. Say whether the manufacturer requires one; if yes, write how you tested it and whether it passed.</p>
-          <p><strong>After the repair:</strong> open the unit and tap <strong>Start re-test</strong>. A passing re-test puts it back in service.</p>
+          <p><strong>Note and voice note:</strong> under the unit details and again at the end, next to Pass / Fail. Both are printed on (or linked from) the certificate.</p>
+          <p><strong>After the repair:</strong> open the unit and tap <strong>Start re-test</strong>. A Pass puts it back in service.</p>
         </Card>
       </Section>
 

@@ -7,7 +7,7 @@
  */
 import { jsPDF } from 'jspdf';
 import {
-  deriveResult, EQUIPMENT_LABELS, formatDate, formatDateTime, quarterName, FUNCTIONAL_TEST_LABELS, HEADER_FIELDS, ORG_NAME, RESULT_LABELS,
+  deriveResult, EQUIPMENT_LABELS, formatDate, hasFunctionalTest, formatDateTime, quarterName, FUNCTIONAL_TEST_LABELS, HEADER_FIELDS, ORG_NAME, RESULT_LABELS,
   STATUS_LABELS, type Asset, type Building, type ChecklistTemplate, type Client, type EquipmentType, type Inspection, type Signature,
 } from '@think/shared';
 import type { Report } from './reports.ts';
@@ -157,9 +157,10 @@ function drawCertificate(doc: jsPDF, insp: Inspection, ctx: PackContext) {
   const tiles: [string, string, [number, number, number]][] = [
     ['Pass', String(counts.P), GREEN], ['Fail', String(counts.F), counts.F ? RED : MUTED], ['Maintenance', String(counts.M), counts.M ? [3, 105, 161] : MUTED], ['N/A', String(counts.NA), MUTED],
     ['Rectified', String(counts.RECT), counts.RECT ? AMBER : MUTED],
-    ['Functional test', insp.functionalTest.required === 'no' ? 'Not req.' : insp.functionalTest.required === null && insp.functionalTest.result === 'na' ? 'Not run' : insp.functionalTest.result === 'pass' ? 'Pass' : insp.functionalTest.result === 'fail' ? 'Fail' : '—',
-      insp.functionalTest.result === 'fail' ? RED : INK],
   ];
+  if (hasFunctionalTest(insp.functionalTest)) tiles.push(
+    ['Functional test', insp.functionalTest.required === 'no' ? 'Not req.' : insp.functionalTest.required === null && insp.functionalTest.result === 'na' ? 'Not run' : insp.functionalTest.result === 'pass' ? 'Pass' : insp.functionalTest.result === 'fail' ? 'Fail' : '—',
+      insp.functionalTest.result === 'fail' ? RED : INK]);
   const tw = CW / tiles.length;
   tiles.forEach(([label, value, color], i) => {
     const x = MX + i * tw;
@@ -284,12 +285,14 @@ function drawChecklist(doc: jsPDF, insp: Inspection, ctx: PackContext) {
   doc.text('P = Pass · F = Fail · M = Maintenance · NA = Not applicable · RECT = Rectified.   * Safety-critical: a Fail places the equipment out of service until a re-test passes.', MX, y + 3.2);
 
   y += 7.5;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(FUNCTIONAL_TEST_LABELS.section, MX, y); y += 2.5;
   const ft = insp.functionalTest;
+  let x = 0;
   const flw = 74, fvw = CW - flw, frh = 5.5;
+  if (hasFunctionalTest(ft)) { // only inspections from before Nov 2026 recorded the Functional / Load Test
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(FUNCTIONAL_TEST_LABELS.section, MX, y); y += 2.5;
   kvRow(doc, MX, y, flw, fvw, FUNCTIONAL_TEST_LABELS.required, '', frh);
   doc.setFontSize(8.5);
-  let x = checkbox(doc, MX + flw + 2, y + frh / 2 + 1.3, ft.required === 'yes', 'Yes', 2.8);
+  x = checkbox(doc, MX + flw + 2, y + frh / 2 + 1.3, ft.required === 'yes', 'Yes', 2.8);
   x = checkbox(doc, x - 2, y + frh / 2 + 1.3, ft.required === 'no', 'No', 2.8);
   doc.setFont('helvetica', 'normal'); doc.text(`Reference: ${ft.reference || ''}`, x, y + frh / 2 + 1.2);
   y += frh;
@@ -304,6 +307,7 @@ function drawChecklist(doc: jsPDF, insp: Inspection, ctx: PackContext) {
   x = checkbox(doc, x - 2, y + frh / 2 + 1.3, ft.result === 'fail', 'Fail', 2.8);
   checkbox(doc, x - 2, y + frh / 2 + 1.3, ft.result === 'na', 'Not applicable', 2.8);
   y += frh + 6;
+  }
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(RESULT_LABELS.section, MX, y); y += 5.5;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9);

@@ -86,11 +86,11 @@ export function Reports() {
       : view === 'oos' ? [['Asset', 'Type', 'Site', 'Status', 'Reason'], ...oos.map((a) => [a.assetTag, EQUIPMENT_LABELS[a.equipmentType], site(a.buildingId), ASSET_STATUS[a.status].label, a.statusReason])]
       : view === 'defects' ? [['Asset', 'Site', 'Check', 'Safety-critical', 'Remark', 'Corrective action', 'Raised'],
         ...report.defects.map((d) => [d.asset.assetTag, site(d.asset.buildingId), `${d.checkNo === 'TEST' ? 'Load test' : `#${d.checkNo}`} ${d.label}`, d.safetyCritical ? 'Yes' : 'No', d.remark, d.correctiveActionRef, d.raisedAt])]
-      : [['Date', 'Asset', 'Type', 'Site', 'Location', 'Technician', 'P', 'F', 'M', 'NA', 'RECT', 'Functional test', 'Result', 'Status', 'Next due'],
+      : [['Date', 'Asset', 'Type', 'Site', 'Location', 'Technician', 'P', 'F', 'M', 'NA', 'RECT', 'Result', 'Status', 'Next due'],
         ...done.map((i) => {
           const n = (s: string) => i.checks.filter((c) => c.status === s).length;
           return [i.header.inspectionDate, i.header.equipmentAssetId, EQUIPMENT_LABELS[i.templateId], i.header.customerSite, i.header.siteLocationDepartment, i.header.technician,
-            n('P'), n('F'), n('M'), n('NA'), n('RECT'), i.functionalTest.result ?? '', i.result.defectsIdentified ? 'Defects' : 'Pass', i.status, i.header.nextDueDate];
+            n('P'), n('F'), n('M'), n('NA'), n('RECT'), i.result.overall ? (i.result.overall === 'fail' ? 'Fail' : 'Pass') : i.result.defectsIdentified ? 'Defects' : 'Pass', i.status, i.header.nextDueDate];
         })];
     try { await download(`${view}_${fileBase}.csv`, toCSV(rows)); } catch (e) { toast((e as Error).message, 'err'); }
   };

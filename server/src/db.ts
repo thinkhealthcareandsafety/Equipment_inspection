@@ -207,6 +207,81 @@ async function migrate(d: Db) {
   for (const stmt of SCHEMA.split(';').map((x) => x.trim()).filter(Boolean)) await d.query(stmt);
   await retireGenericStretcher(d);
   await clearTrialInspections(d);
+  await passFailOnly(d);
+}
+
+/**
+ * Pass / Fail only (16 Nov 2026, Sumit's decision). Units are either green (Pass, in service) or red (Fail, do not use);
+ * there is no yellow "re-test required" any more. Once, in production only (or PASS_FAIL_ONLY=1 locally):
+ *  - every signed inspection without a final result gets one: the unit's red ones Fail, everything else Pass
+ *  - yellow units become green, and green units carry no open problems
+ * Everything it changes is saved first in app_flags('pass_fail_only_2026_11').backup and the audit log.
+ * Undo: set REVERT_PASS_FAIL_ONLY=1 and redeploy; the saved rows are put back once.
+ */
+const PFO = 'pass_fail_only_2026_11';
+export async function passFailOnly(d: Db, force = false) {
+  if (process.env.REVERT_PASS_FAIL_ONLY === '1') return revertPassFailOnly(d);
+  if (!force && process.env.VERCEL_ENV !== 'production' && process.env.PASS_FAIL_ONLY !== '1') return null;
+  const { DEFAULT_TEMPLATES, deriveResult } = await import('@think/shared');
+  return d.tx(async (q) => {
+    const claimed = await q.query(`INSERT INTO app_flags (key, value) VALUES ($1, '{}') ON CONFLICT (key) DO NOTHING RETURNING key`, [PFO]);
+    if (!claimed.rows.length) return null;
+    const assets = (await q.query<Record<string, any>>(
+      `SELECT id, asset_tag, status, status_reason, open_defects, last_result, last_inspection_id FROM assets
+       WHERE status = 'retest_required' OR (status = 'in_service' AND (last_result = 'defects' OR open_defects <> '[]'::jsonb))
+          OR last_inspection_id IS NOT NULL`)).rows;
+    const latest = new Map(assets.filter((a) => a.last_inspection_id).map((a) => [a.last_inspection_id as string, a]));
+    const insps = (await q.query<Record<string, any>>(
+      `SELECT id, asset_id, template_id, doc, rev FROM inspections
+       WHERE status IN ('finalized', 'submitted') AND (doc->'result'->>'overall') IS NULL`)).rows;
+
+    const changedInsp: { id: string; doc: unknown; rev: number; overall: string }[] = [];
+    for (const i of insps) {
+      const a = latest.get(i.id);
+      let overall: 'pass' | 'fail';
+      if (a) overall = a.status === 'out_of_service' ? 'fail' : 'pass';
+      else {
+        const t = (DEFAULT_TEMPLATES as Record<string, any>)[i.template_id];
+        overall = t && deriveResult(t, i.doc.checks ?? [], i.doc.functionalTest ?? {}).outOfService ? 'fail' : 'pass';
+      }
+      const hadProblem = (i.doc.checks ?? []).some((c: { status: string | null }) => c.status === 'F');
+      const reason = overall === 'pass' && hadProblem && !i.doc.result?.overallReason ? 'Minor issue noted; fit for use' : (i.doc.result?.overallReason ?? '');
+      await q.query(`UPDATE inspections SET doc = jsonb_set(jsonb_set(doc, '{result,overall}', to_jsonb($2::text)), '{result,overallReason}', to_jsonb($3::text)),
+        rev = rev + 1, updated_at = now(), seq = nextval('change_seq') WHERE id = $1`, [i.id, overall, reason]);
+      changedInsp.push({ id: i.id, doc: i.doc, rev: i.rev, overall });
+    }
+
+    const toGreen = assets.filter((a) => a.status === 'retest_required' || (a.status === 'in_service' && (a.last_result === 'defects' || (a.open_defects ?? []).length)));
+    if (toGreen.length) await q.query(`UPDATE assets SET status = 'in_service', status_reason = NULL, open_defects = '[]', last_result = 'pass',
+        updated_at = now(), seq = nextval('change_seq') WHERE id = ANY($1::uuid[])`, [toGreen.map((a) => a.id)]);
+
+    const summary = {
+      inspections: changedInsp.length, pass: changedInsp.filter((x) => x.overall === 'pass').length, fail: changedInsp.filter((x) => x.overall === 'fail').length,
+      yellowToGreen: toGreen.filter((a) => a.status === 'retest_required').length, greenCleaned: toGreen.filter((a) => a.status === 'in_service').length,
+    };
+    const backup = { inspections: changedInsp.map(({ id, doc, rev }) => ({ id, doc, rev })), assets: toGreen };
+    await q.query(`UPDATE app_flags SET value = $2 WHERE key = $1`, [PFO, JSON.stringify({ summary, backup })]);
+    await audit(q, { action: 'data.pass_fail_only', entityType: 'system', changes: { summary, backup } });
+    console.log(`[pass/fail] ${JSON.stringify(summary)}`);
+    return summary;
+  });
+}
+
+async function revertPassFailOnly(d: Db) {
+  return d.tx(async (q) => {
+    const row = (await q.query<{ value: any }>(`SELECT value FROM app_flags WHERE key = $1 FOR UPDATE`, [PFO])).rows[0];
+    if (!row?.value?.backup || row.value.reverted) return null;
+    const { inspections, assets } = row.value.backup as { inspections: { id: string; doc: unknown }[]; assets: Record<string, any>[] };
+    for (const i of inspections)
+      await q.query(`UPDATE inspections SET doc = $2, rev = rev + 1, updated_at = now(), seq = nextval('change_seq') WHERE id = $1`, [i.id, JSON.stringify(i.doc)]);
+    for (const a of assets)
+      await q.query(`UPDATE assets SET status = $2, status_reason = $3, open_defects = $4, last_result = $5, updated_at = now(), seq = nextval('change_seq') WHERE id = $1`,
+        [a.id, a.status, a.status_reason, JSON.stringify(a.open_defects ?? []), a.last_result]);
+    await q.query(`UPDATE app_flags SET value = value || '{"reverted": true}'::jsonb WHERE key = $1`, [PFO]);
+    await audit(q, { action: 'data.pass_fail_only.revert', entityType: 'system', changes: { inspections: inspections.length, assets: assets.length } });
+    console.log(`[pass/fail] reverted ${inspections.length} inspection(s), ${assets.length} unit(s)`);
+    return { reverted: true };
+  });
 }
 
 /**

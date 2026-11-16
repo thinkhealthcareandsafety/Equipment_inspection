@@ -1,4 +1,4 @@
-import { EQUIPMENT_LABELS, formatDate, formatDateTime, FUNCTIONAL_TEST_LABELS, HEADER_FIELDS, ORG_NAME, RESULT_LABELS,
+import { EQUIPMENT_LABELS, formatDate, formatDateTime, FUNCTIONAL_TEST_LABELS, hasFunctionalTest, HEADER_FIELDS, ORG_NAME, RESULT_LABELS,
   type ChecklistTemplate, type EquipmentType, type Inspection, type Signature } from '@think/shared';
 import { cx } from './ui.tsx';
 import { VoiceNotes } from './VoiceNotes.tsx';
@@ -66,6 +66,7 @@ export function PaperView({ insp, template }: { insp: Inspection; template: Chec
         </tbody>
       </table></div>
 
+      {hasFunctionalTest(ft) && <>
       <div className="mt-5 font-bold">{FUNCTIONAL_TEST_LABELS.section}</div>
       <div className="mt-1 -mx-1 overflow-x-auto px-1"><table className="w-full border-collapse">
         <tbody>
@@ -78,6 +79,7 @@ export function PaperView({ insp, template }: { insp: Inspection; template: Chec
             <td className="border border-slate-500 px-2 py-1"><span className="flex flex-wrap gap-4"><Box on={ft.result === 'pass'}>Pass</Box><Box on={ft.result === 'fail'}>Fail</Box><Box on={ft.result === 'na'}>Not applicable</Box></span></td></tr>
         </tbody>
       </table></div>
+      </>}
 
       <div className="mt-5 font-bold">{RESULT_LABELS.section}</div>
       <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">

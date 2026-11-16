@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addDays, assetAfterInspection, blocking, dayLabel, daysLeftIn, DEFAULT_TEMPLATES, deriveResult, emptyChecks, emptyFunctionalTest, functionalTestGate,
-  fyLabel, lockMessage, needsInspection, nextDueFrom, normalizeFunctionalTest, pastQuarters, quarterFromKey, quarterLabel, quarterLock, quarterOf,
-  shiftQuarter, unitQuarterState, validateInspection, type Asset, type CheckStatus, type Inspection,
+  addDays, assetAfterInspection, blocking, dayLabel, daysLeftIn, DEFAULT_TEMPLATES, deriveResult, emptyChecks, emptyFunctionalTest,
+  fyLabel, lockMessage, needsInspection, nextDueFrom, pastQuarters, quarterFromKey, quarterLabel, quarterLock, quarterOf,
+  shiftQuarter, suggestedOverall, unitQuarterState, validateInspection, type Asset, type CheckStatus, type Inspection,
 } from './index.ts';
 
 const t = DEFAULT_TEMPLATES.wheelchair;
@@ -73,55 +73,27 @@ test('Fail and Maintenance and Rectified need a remark', () => {
   }
 });
 
-test('functional test: locked until every check is answered', () => {
+test('no functional test any more: an inspection is complete when every check is answered', () => {
   const insp = make({});
-  insp.checks[4].status = null; // one check still unanswered
-  assert.equal(functionalTestGate(t, insp.checks).gate, 'locked');
-  // nothing about the test is asked yet, so only the unanswered check blocks submission
+  insp.functionalTest = emptyFunctionalTest(); // never asked
+  insp.result = { ...insp.result, overall: 'pass' };
+  assert.equal(deriveResult(t, insp.checks, insp.functionalTest).complete, true);
+  assert.deepEqual(blocking(validateInspection(t, insp)), []);
+  insp.checks[4].status = null;
   assert.deepEqual(blocking(validateInspection(t, insp)).map((e) => e.path), ['checks.5.status']);
 });
 
-test('functional test: not performed when any check is Fail', () => {
-  const failing = make({ 4: 'F' }, { 4: 'Grip torn' });
-  failing.functionalTest = { ...failing.functionalTest, required: 'yes', method: 'Push test', observations: 'ok', result: 'pass' }; // stale entry
-  assert.equal(functionalTestGate(t, failing.checks).gate, 'blocked');
-  const n = normalizeFunctionalTest(failing.functionalTest, failing.checks, t);
-  assert.equal(n.required, null);
-  assert.equal(n.result, 'na');
-  failing.functionalTest = n;
-  failing.result.correctiveActionRef = 'CAR-1';
-  assert.deepEqual(blocking(validateInspection(t, failing)), []); // can be submitted without the test
-  assert.equal(deriveResult(t, failing.checks, failing.functionalTest).testFailed, false);
+test('an old inspection that recorded a failed load test still counts it', () => {
+  const insp = make({});
+  insp.functionalTest = { ...insp.functionalTest, required: 'yes', result: 'fail', observations: 'Slipped on ramp' };
+  assert.equal(deriveResult(t, insp.checks, insp.functionalTest).testFailed, true);
 });
 
-test('functional test: opens when all checks are P or M, and then Pass / Fail applies', () => {
-  const maint = make({ 4: 'M' }, { 4: 'Grip worn — replace at next service' });
-  assert.equal(functionalTestGate(t, maint.checks).gate, 'open');
-  maint.functionalTest = { ...emptyFunctionalTest() }; // answer still missing
-  assert.ok(blocking(validateInspection(t, maint)).some((e) => e.path === 'functionalTest.required'));
-  maint.functionalTest = { ...maint.functionalTest, required: 'yes', method: 'Push test', observations: 'ok', result: 'pass' };
-  assert.deepEqual(blocking(validateInspection(t, maint)), []);
-  const d = deriveResult(t, maint.checks, maint.functionalTest);
-  assert.equal(d.defectsIdentified, false);
-  assert.deepEqual(d.maintenanceChecks, [4]);
-  // a failed test (checks all fine) takes the unit out of service
-  maint.functionalTest = { ...maint.functionalTest, result: 'fail', observations: 'Slipped on ramp' };
-  assert.equal(deriveResult(t, maint.checks, maint.functionalTest).outOfService, true);
-});
-
-test('functional test: a corrected Fail re-opens the test', () => {
-  const insp = make({ 4: 'F' }, { 4: 'x' });
-  insp.functionalTest = normalizeFunctionalTest(insp.functionalTest, insp.checks, t);
-  insp.checks[3].status = 'P';
-  const n = normalizeFunctionalTest(insp.functionalTest, insp.checks, t);
-  assert.equal(n.result, null); // must be decided again
-});
-
-test('safety-critical fail (wheel locks) takes the asset out of service and needs a CAR', () => {
+test('a problem on a safety-critical check needs a CAR (filled in by the app)', () => {
   const insp = make({ 3: 'F' }, { 3: 'Puncture' });
+  insp.result = { ...insp.result, overall: 'fail' };
   assert.ok(blocking(validateInspection(t, insp)).some((e) => e.path === 'result.correctiveActionRef'));
   insp.result.correctiveActionRef = 'CAR-NKP-0001';
-  insp.result.retestRequired = true;
   assert.deepEqual(blocking(validateInspection(t, insp)), []);
   const after = assetAfterInspection(t, { lastInspectionDate: null, previousMaintenanceDate: null } as Asset, insp);
   assert.equal(after.status, 'out_of_service');
@@ -129,60 +101,56 @@ test('safety-critical fail (wheel locks) takes the asset out of service and need
   assert.equal(after.nextDueDate, '2027-01-28');
 });
 
-test('non-critical fail keeps the asset in service but requires a re-test', () => {
-  const insp = make({ 4: 'F' }, { 4: 'Grip loose' });
-  insp.result = { ...insp.result, retestRequired: true, correctiveActionRef: 'CAR-2' };
-  assert.equal(assetAfterInspection(t, { lastInspectionDate: null, previousMaintenanceDate: null } as Asset, insp).status, 'retest_required');
-});
-
 test('NA is rejected where the form does not allow it', () => {
   assert.ok(blocking(validateInspection(t, make({ 3: 'NA' }))).some((e) => e.path === 'checks.3.status'));
 });
 
-test('final result: the inspector decides Pass or Fail; going against the checks needs a reason', () => {
+test('final result: any problem suggests Fail; the inspector decides; only Pass (green) or Fail (red)', () => {
   const blank = { lastInspectionDate: null, previousMaintenanceDate: null } as Asset;
   const errs = (i: Inspection) => blocking(validateInspection(t, i)).map((e) => e.path);
+  const suggest = (i: Inspection) => suggestedOverall(deriveResult(t, i.checks, i.functionalTest));
 
-  // New inspections ask for the final result.
+  // Always asked.
   const ok = make({});
   ok.result = { ...ok.result, overall: null, overallReason: '' };
   assert.ok(errs(ok).includes('result.overall'));
+  assert.equal(suggest(ok), 'pass');
   ok.result.overall = 'pass';
   assert.deepEqual(errs(ok), []);
-  assert.equal(assetAfterInspection(t, blank, ok).status, 'in_service');
+  const a0 = assetAfterInspection(t, blank, ok);
+  assert.deepEqual([a0.status, a0.lastResult], ['in_service', 'pass']);
 
-  // All checks OK but the inspector says Fail: reason required, unit becomes Do not use.
-  const fail = make({});
-  fail.result = { ...fail.result, overall: 'fail', overallReason: '' };
-  assert.ok(errs(fail).includes('result.overallReason'));
-  fail.result.overallReason = 'Frame bent after a fall';
+  // Any problem (even a non-safety one) suggests Fail.
+  const minor = make({ 4: 'F' }, { 4: 'Grip loose' });
+  minor.result = { ...minor.result, correctiveActionRef: 'CAR-2', retestRequired: true, overall: null };
+  assert.equal(suggest(minor), 'fail');
+  // Maintenance only is still a Pass.
+  assert.equal(suggest(make({ 4: 'M' }, { 4: 'Oil wheels' })), 'pass');
+
+  // The inspector passes it anyway: no reason needed, unit is green (never yellow), no open problems.
+  minor.result.overall = 'pass';
+  assert.deepEqual(errs(minor), []);
+  const a1 = assetAfterInspection(t, blank, minor);
+  assert.deepEqual([a1.status, a1.lastResult, a1.openDefects.length], ['in_service', 'pass', 0]);
+
+  // Fail: red, with the failed checks and the reason.
+  const fail = make({ 3: 'F' }, { 3: 'Brake cover missing' });
+  fail.result = { ...fail.result, overall: 'fail', overallReason: 'Brake slips', correctiveActionRef: 'CAR-3' };
   assert.deepEqual(errs(fail), []);
-  const a1 = assetAfterInspection(t, blank, fail);
-  assert.equal(a1.status, 'out_of_service');
-  assert.equal(a1.lastResult, 'fail');
-  assert.match(a1.statusReason ?? '', /Marked not fit for use by the inspector: Frame bent/);
+  const a2 = assetAfterInspection(t, blank, fail);
+  assert.deepEqual([a2.status, a2.lastResult], ['out_of_service', 'fail']);
+  assert.match(a2.statusReason ?? '', /#3.*Brake slips/);
 
-  // Safety-critical check failed but the inspector passes it: reason required, unit stays usable but needs a re-test.
-  const pass = make({ 3: 'F' }, { 3: 'Brake cover missing' });
-  pass.result = { ...pass.result, overall: 'pass', overallReason: '', correctiveActionRef: 'CAR-3', retestRequired: true };
-  assert.ok(errs(pass).includes('result.overallReason'));
-  pass.result.overallReason = 'Brake works, only the cover is missing';
-  assert.deepEqual(errs(pass), []);
-  const a2 = assetAfterInspection(t, blank, pass);
-  assert.equal(a2.status, 'retest_required');
-  assert.notEqual(a2.lastResult, 'fail');
+  // All fine but the inspector fails it: allowed, reason optional.
+  const odd = make({});
+  odd.result = { ...odd.result, overall: 'fail', overallReason: '' };
+  assert.deepEqual(errs(odd), []);
+  assert.equal(assetAfterInspection(t, blank, odd).status, 'out_of_service');
 
-  // Agreeing with the checks needs no reason.
-  const agree = make({ 3: 'F' }, { 3: 'Puncture' });
-  agree.result = { ...agree.result, overall: 'fail', overallReason: '', correctiveActionRef: 'CAR-4', retestRequired: true };
-  assert.deepEqual(errs(agree), []);
-  assert.equal(assetAfterInspection(t, blank, agree).status, 'out_of_service');
-
-  // Inspections from before this change (no final result field) keep working as before.
-  const old = make({ 3: 'F' }, { 3: 'Puncture' });
+  // Inspections signed before this change (no final result) keep their earlier outcome.
+  const old = make({ 4: 'F' }, { 4: 'Grip loose' });
   old.result = { ...old.result, correctiveActionRef: 'CAR-5', retestRequired: true };
-  assert.deepEqual(errs(old), []);
-  assert.equal(assetAfterInspection(t, blank, old).status, 'out_of_service');
+  assert.equal(assetAfterInspection(t, blank, old).status, 'retest_required');
 });
 
 test('quick Not fit for use: no checks needed, only what is wrong; the unit goes out of service', () => {

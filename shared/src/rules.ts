@@ -53,10 +53,8 @@ export function deriveResult(t: ChecklistTemplate, checks: CheckEntry[], ft: Fun
     if (e.status === 'RECT') rect.push(item.no);
     if (e.status === 'M') maint.push(item.no);
   }
-  // The functional test only exists once every check is answered and none is Fail (see functionalTestGate).
-  const gate = functionalTestGate(t, checks).gate;
-  const testFailed = gate === 'open' && ft.required === 'yes' && ft.result === 'fail';
-  if (gate === 'open' && (ft.required === null || (ft.required === 'yes' && !ft.result))) complete = false;
+  // The functional test is no longer asked (Nov 2026). Inspections from before that recorded a failed test keep it.
+  const testFailed = ft.required === 'yes' && ft.result === 'fail';
   const defects = failed.length > 0 || rect.length > 0 || testFailed;
   return {
     allPassed: complete && !defects,
@@ -73,9 +71,14 @@ export function deriveResult(t: ChecklistTemplate, checks: CheckEntry[], ft: Fun
   };
 }
 
-/** What the checks suggest: Fail when a safety-critical check or the load test failed, otherwise Pass. */
-export function suggestedOverall(d: Pick<DerivedResult, 'outOfService'>): 'pass' | 'fail' {
-  return d.outOfService ? 'fail' : 'pass';
+/** What the checks suggest: Fail when anything is not OK (any check marked Problem), otherwise Pass. The inspector decides. */
+export function suggestedOverall(d: Pick<DerivedResult, 'failedChecks' | 'testFailed'>): 'pass' | 'fail' {
+  return d.failedChecks.length > 0 || d.testFailed ? 'fail' : 'pass';
+}
+
+/** True when an inspection recorded the old Functional / Load Test (it is printed only for those). */
+export function hasFunctionalTest(ft: FunctionalTest): boolean {
+  return ft.required === 'yes' || ft.required === 'no';
 }
 
 /** Not fit for use: the inspector's call when made, otherwise the suggestion. */
@@ -90,7 +93,8 @@ export function applyDerivedResult(t: ChecklistTemplate, insp: Pick<Inspection, 
     ...insp.result,
     allPassed: d.allPassed,
     defectsIdentified: d.defectsIdentified,
-    retestRequired: d.retestAuto || insp.result.retestManual,
+    // With a final result, only a Fail needs a re-test (Pass = fit for use); older inspections keep the checks' rule.
+    retestRequired: insp.result.overall ? insp.result.overall === 'fail' : d.retestAuto || insp.result.retestManual,
   };
 }
 
@@ -159,18 +163,7 @@ export function validateInspection(t: ChecklistTemplate, insp: Inspection, forSu
       issues.push({ path: `${p}.photo`, message: 'Add a photo of the defect as evidence', severity: 'warning' });
   }
 
-  const ft = insp.functionalTest;
-  if (!quick && functionalTestGate(t, insp.checks).gate === 'open') {
-    if (forSubmit && !ft.required) err('functionalTest.required', 'Answer Yes or No');
-    if (ft.required === 'yes') {
-      if (forSubmit && !ft.method.trim()) err('functionalTest.method', 'Required when a test is required');
-      if (forSubmit && !ft.observations.trim()) err('functionalTest.observations', 'Record the actual result');
-      if (forSubmit && (!ft.result || ft.result === 'na')) err('functionalTest.result', 'Select Pass or Fail');
-      if (ft.result === 'fail' && !ft.observations.trim()) err('functionalTest.observations', 'Describe the failure');
-    }
-  }
-
-  const d = deriveResult(t, insp.checks, ft);
+  const d = deriveResult(t, insp.checks, insp.functionalTest);
   if ((d.failedChecks.length > 0 || d.testFailed) && !insp.result.correctiveActionRef.trim())
     err('result.correctiveActionRef', 'A corrective action reference is required when a defect fails');
   if (insp.kind === 'retest' && !insp.retestOf) err('retestOf', 'Re-test must reference the failed inspection');
@@ -178,12 +171,8 @@ export function validateInspection(t: ChecklistTemplate, insp: Inspection, forSu
     if (insp.result.overall !== 'fail') err('result.overall', 'A quick check can only mark the unit not fit for use');
     if (!insp.result.overallReason?.trim()) err('result.overallReason', 'Write what is wrong');
   }
-  // The final Pass / Fail is asked on inspections started in this version (the field exists); older drafts keep the suggestion.
-  if (!quick && insp.result.overall !== undefined && d.complete) {
-    if (forSubmit && !insp.result.overall) err('result.overall', 'Choose the final result: Pass or Fail');
-    if (insp.result.overall && insp.result.overall !== suggestedOverall(d) && !insp.result.overallReason?.trim())
-      err('result.overallReason', insp.result.overall === 'pass' ? 'Say why it is fit for use despite the failed check' : 'Say why it is not fit for use');
-  }
+  // The inspector always chooses Pass or Fail. The app only suggests; a reason for going the other way is optional.
+  if (!quick && forSubmit && !insp.result.overall) err('result.overall', 'Choose the final result: Pass or Fail');
 
   if (forSubmit && !insp.technicianSignature) err('technicianSignature', 'Technician signature required');
   return issues;
@@ -211,10 +200,11 @@ export function nextDueFrom(inspectionDate: string, _t?: ChecklistTemplate): str
 }
 
 /**
- * The asset's state after an inspection is submitted. Rules:
- *  • safety-critical Fail or failed load test → out of service until a re-test passes
- *  • any other Fail → stays in service, flagged "re-test required"
- *  • a clean re-test (or a clean routine inspection) restores service and closes open defects
+ * The asset's state after an inspection is submitted. The inspector's final result decides (Nov 2026):
+ *  • Fail → out of service (red) until an inspection passes
+ *  • Pass → in service (green); problems noted in the checks stay on the inspection record
+ * Inspections without a final result (older ones) keep the earlier rules: safety-critical Fail → out of service,
+ * other Fail → re-test required.
  */
 export function assetAfterInspection(t: ChecklistTemplate, asset: Asset, insp: Inspection): Pick<Asset,
   'status' | 'statusReason' | 'openDefects' | 'lastInspectionId' | 'lastInspectionDate' | 'lastResult' | 'nextDueDate' | 'previousMaintenanceDate'> {
@@ -235,6 +225,19 @@ export function assetAfterInspection(t: ChecklistTemplate, asset: Asset, insp: I
   let reason: string | null = null;
   const unfit = isUnfit(d, insp.result);
   const why = insp.result.overallReason?.trim();
+  if (insp.result.overall) {
+    if (unfit) {
+      status = 'out_of_service';
+      const items = d.failedChecks.map((n) => `#${n}`).concat(d.testFailed ? ['load test'] : []);
+      reason = `Failed${items.length ? ` (${items.join(', ')})` : ''}${why ? `: ${why}` : ''} — do not use until it passes an inspection`;
+    }
+    return {
+      status, statusReason: reason, openDefects: unfit ? defects : [], lastInspectionId: insp.id, lastInspectionDate: insp.header.inspectionDate,
+      lastResult: unfit ? 'fail' : 'pass',
+      nextDueDate: insp.header.nextDueDate || nextDueFrom(insp.header.inspectionDate, t),
+      previousMaintenanceDate: asset.lastInspectionDate ?? asset.previousMaintenanceDate,
+    };
+  }
   if (unfit && d.outOfService) {
     status = 'out_of_service';
     const items = d.safetyCriticalFails.map((n) => `#${n}`).concat(d.testFailed ? ['load test'] : []);

@@ -11,8 +11,8 @@ import {
   ArrowRight, Check, ChevronLeft, CloudOff, Download, Ellipsis, Eye, Hammer, History, Lock, MapPin, PenLine, ShieldAlert, Trash2, Undo2, Wrench, X,
 } from 'lucide-react';
 import {
-  addDays, blocking, canEdit, DEFAULT_TEMPLATES, deriveResult, EQUIPMENT_LABELS, formatDate, formatDateTime, FUNCTIONAL_TEST_LABELS,
-  functionalTestGate, HEADER_FIELDS, nextQuarterDue, quarterName, quarterOf, RESULT_LABELS, shiftQuarter, STATUS_LABELS, todayISO, validateInspection,
+  addDays, blocking, canEdit, DEFAULT_TEMPLATES, deriveResult, EQUIPMENT_LABELS, formatDate, formatDateTime,
+  HEADER_FIELDS, nextQuarterDue, quarterName, quarterOf, shiftQuarter, todayISO, validateInspection,
   type Asset, type CheckEntry, type CheckStatus, type ChecklistTemplate, type Inspection,
 } from '@think/shared';
 import { db } from '../lib/db.ts';
@@ -25,8 +25,8 @@ import { describeEvent } from '../lib/pdf.ts';
 import { PaperView } from '../components/PaperView.tsx';
 import { FloorsSheet, UnitPlace } from '../components/FloorTools.tsx';
 import { PersonPicker, PhotoStrip, SignaturePad } from '../components/Inputs.tsx';
-import { Badge, Button, Card, cx, Empty, EquipmentAvatar, Field, haptic, InspectionStatusBadge, Segmented, Sheet, useToast } from '../components/ui.tsx';
-import { DateField, Suggestions } from '../components/Pickers.tsx';
+import { Badge, Button, Card, cx, Empty, EquipmentAvatar, Field, haptic, InspectionStatusBadge, Sheet, useToast } from '../components/ui.tsx';
+import { DateField } from '../components/Pickers.tsx';
 import { floorLabel } from '@think/shared';
 import { isUnfit, suggestedOverall } from '@think/shared';
 import { VoiceNotes } from '../components/VoiceNotes.tsx';
@@ -140,7 +140,6 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
   const err = (path: string) => (showErrors ? issues.find((i) => i.path === path && i.severity === 'error')?.message : undefined);
   const derived = deriveResult(t, insp.checks, insp.functionalTest);
   const answered = insp.checks.filter((c) => c.status).length;
-  const gate = functionalTestGate(t, insp.checks);
   const h = insp.header;
 
   const setCheck = (no: number, patch: Partial<CheckEntry>) => update((d) => ({ ...d, checks: d.checks.map((c) => (c.no === no ? { ...c, ...patch } : c)) }));
@@ -157,11 +156,20 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
     if (no != null) setCheck(no, { photoIds: [...(insp.checks.find((c) => c.no === no)?.photoIds ?? []), id] });
   };
 
+  const voice = {
+    notes: insp.voiceNotes ?? [],
+    onAdd: async (blob: Blob, seconds: number) => {
+      const id = await addPhoto(insp, null, blob, user);
+      update((d) => ({ ...d, voiceNotes: [...(d.voiceNotes ?? []), { id, seconds, at: new Date().toISOString(), by: user.name }] }));
+    },
+    onRemove: (id: string) => update((d) => ({ ...d, voiceNotes: (d.voiceNotes ?? []).filter((v) => v.id !== id) })),
+  };
+
   const jumpToFirstError = () => {
     setShowErrors(true);
     const e = errors[0]; if (!e) return;
     if (e.path.startsWith('header')) setEditDetails(true);
-    const target = e.path.startsWith('header') ? 'sec-details' : e.path.startsWith('checks') ? `chk-${e.path.split('.')[1]}` : e.path.startsWith('functionalTest') ? 'sec-test' : 'sec-result';
+    const target = e.path.startsWith('header') ? 'sec-details' : e.path.startsWith('checks') ? `chk-${e.path.split('.')[1]}` : 'sec-result';
     setTimeout(() => document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
   };
 
@@ -248,7 +256,7 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
       {insp.status === 'submitted' && can.review(user.role) && <ReviewPanel insp={insp} />}
 
       {paper || !editable ? <PaperView insp={insp} template={t} /> : (
-        <div className="space-y-4 pb-48 lg:pb-32">
+        <div className="space-y-4 pb-36 lg:pb-28">
           {/* Details — pre-filled, folded */}
           <Card id="sec-details" className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
@@ -275,28 +283,7 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
                   }} />
               </div>
             ))}
-            {(noteOpen || h.notes) && (
-              <label className="mt-4 block" data-notes>
-                <span className="label">Note</span>
-                <textarea autoFocus={!h.notes} className="input min-h-[52px] resize-y leading-snug" rows={2} maxLength={1000} value={h.notes ?? ''}
-                  onChange={(ev) => update((d) => ({ ...d, header: { ...d.header, notes: ev.target.value } }))}
-                  placeholder="Anything worth noting: where it was kept, who was there, parts needed…" />
-              </label>
-            )}
-            <div className="mt-3 flex items-start gap-2">
-              {!(noteOpen || h.notes) && (
-                <button type="button" onClick={() => setNoteOpen(true)} data-add-note
-                  className="flex h-11 shrink-0 items-center gap-2 rounded-full bg-black/[.05] px-4 text-[15px] font-semibold text-slate-700 active:scale-[.98]"><PenLine className="h-4 w-4" />Add note</button>
-              )}
-              <div className="min-w-0 flex-1">
-              <VoiceNotes compact notes={insp.voiceNotes ?? []} editable
-                onAdd={async (blob, seconds) => {
-                  const id = await addPhoto(insp, null, blob, user);
-                  update((d) => ({ ...d, voiceNotes: [...(d.voiceNotes ?? []), { id, seconds, at: new Date().toISOString(), by: user.name }] }));
-                }}
-                onRemove={(id) => update((d) => ({ ...d, voiceNotes: (d.voiceNotes ?? []).filter((v) => v.id !== id) }))} />
-              </div>
-            </div>
+            <NotesRow className="mt-3" note={h.notes ?? ''} onNote={() => setNoteOpen(true)} voice={voice} />
             {!editDetails && missingHeader.length > 0 && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {missingHeader.map((f) => <HeaderInput key={f.key} f={f} insp={insp} t={t} update={update} error={err(`header.${f.key}`)} />)}
@@ -340,62 +327,21 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
             </div>
           </Card>
 
-          {/* Functional test: follows the checklist (locked → not performed if a check is Fail → open) */}
-          <Card id="sec-test" className="p-4 sm:p-5">
-            <div className="text-[19px] font-bold tracking-[-0.02em]">Functional test</div>
-            {gate.gate === 'locked' && (
-              <p className="mt-1 text-[15px] text-slate-500">Opens once all {t.checks.length} checks are answered. It can be recorded when every check is P or M.</p>
-            )}
-            {gate.gate === 'blocked' && (
-              <p className="mt-1 text-[15px] text-slate-500">Not performed: check {gate.failed.map((n) => `#${n}`).join(', ')} is Fail. Repair it and re-test.</p>
-            )}
-            {gate.gate === 'open' && (
-              <div className="mt-3">
-                <div className="mb-2 text-[15px] font-medium text-slate-700">Required by manufacturer / standard?</div>
-                <Segmented value={insp.functionalTest.required} onChange={(v) => update((d) => ({ ...d, functionalTest: { ...d.functionalTest, required: v } }))}
-                  options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
-                {err('functionalTest.required') && <div className="mt-1 text-xs font-medium text-rose-600">{err('functionalTest.required')}</div>}
-                {insp.functionalTest.required === 'yes' && (
-                  <div className="mt-4 grid gap-3">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label={FUNCTIONAL_TEST_LABELS.method} error={err('functionalTest.method')}>
-                        <input className="input" value={insp.functionalTest.method} onChange={(e) => update((d) => ({ ...d, functionalTest: { ...d.functionalTest, method: e.target.value } }))} />
-                        <Suggestions items={['As per manufacturer instructions', 'Push and brake test on ramp with occupant', 'Assemble, lock and lift test'].filter((m) => m !== insp.functionalTest.method)}
-                          onPick={(m) => update((d) => ({ ...d, functionalTest: { ...d.functionalTest, method: m } }))} />
-                      </Field>
-                      <Field label={FUNCTIONAL_TEST_LABELS.observations} error={err('functionalTest.observations')}>
-                        <input className="input" value={insp.functionalTest.observations} onChange={(e) => update((d) => ({ ...d, functionalTest: { ...d.functionalTest, observations: e.target.value } }))} />
-                      </Field>
-                    </div>
-                    <Segmented size="lg" value={insp.functionalTest.result === 'na' ? null : insp.functionalTest.result} onChange={(v) => update((d) => ({ ...d, functionalTest: { ...d.functionalTest, result: v } }))}
-                      options={[{ value: 'pass', label: 'Pass', activeClass: STATUS_STYLE.P }, { value: 'fail', label: 'Fail', activeClass: STATUS_STYLE.F }]} />
-                    {err('functionalTest.result') && <div className="text-xs font-medium text-rose-600">{err('functionalTest.result')}</div>}
-                  </div>
-                )}
-              </div>
-            )}
-          </Card>
-
-          {/* Result — automatic */}
-          {derived.complete && (
-            <Card id="sec-result" className="p-4 sm:p-5">
-              <OverallChoice derived={derived} result={insp.result} error={err('result.overall') ?? err('result.overallReason')}
-                onChange={(patch) => update((d) => ({ ...d, result: { ...d.result, ...patch } }))} />
-              <div className="mt-4"><Verdict derived={derived} retest={insp.result.retestRequired} overall={insp.result.overall ?? null} /></div>
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                <Tick on={insp.result.allPassed} label={RESULT_LABELS.allPassed} />
-                <Tick on={insp.result.defectsIdentified} label={RESULT_LABELS.defectsIdentified} />
-                <button type="button" disabled={derived.retestAuto} onClick={() => update((d) => ({ ...d, result: { ...d.result, retestManual: !d.result.retestManual } }))}>
-                  <Tick on={insp.result.retestRequired} label={RESULT_LABELS.retestRequired} />
+          {/* Finish: the inspector's Pass / Fail, then anything to add */}
+          <Card id="sec-result" className="p-4 sm:p-5">
+            <OverallChoice derived={derived} result={insp.result} error={err('result.overall')}
+              onChange={(patch) => update((d) => ({ ...d, result: { ...d.result, ...patch } }))} />
+            <div className="mt-5 border-t-[0.5px] border-black/[.08] pt-4" data-notes-end>
+              <div className="mb-2 text-[15px] font-semibold">Anything to add?</div>
+              {h.notes ? (
+                <button type="button" onClick={() => setNoteOpen(true)} data-note-preview
+                  className="mb-2.5 block w-full rounded-[14px] bg-black/[.04] px-3.5 py-2.5 text-left text-[15px] leading-snug text-slate-700 active:scale-[.99]">
+                  <span className="line-clamp-3 whitespace-pre-line">{h.notes}</span>
                 </button>
-              </div>
-              {(derived.failedChecks.length > 0 || derived.testFailed) && (
-                <div className="mt-4"><Field label={RESULT_LABELS.correctiveActionRef} required hint="Filled in for you. Replace it with the repair job number if there is one." error={err('result.correctiveActionRef')}>
-                  <input className="input" placeholder="Work order / CAR number" value={insp.result.correctiveActionRef} onChange={(e) => update((d) => ({ ...d, result: { ...d.result, correctiveActionRef: e.target.value } }))} />
-                </Field></div>
-              )}
-            </Card>
-          )}
+              ) : null}
+              <NotesRow note={h.notes ?? ''} onNote={() => setNoteOpen(true)} voice={voice} />
+            </div>
+          </Card>
         </div>
       )}
 
@@ -410,6 +356,13 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
         </div>
       )}
 
+      <Sheet open={noteOpen} onClose={() => setNoteOpen(false)} title="Note"
+        footer={<Button variant="primary" className="flex-1" onClick={() => setNoteOpen(false)}>Done</Button>}>
+        <textarea autoFocus className="input min-h-[140px] resize-y leading-snug" rows={5} maxLength={1000} value={h.notes ?? ''} data-note-input
+          onChange={(ev) => update((d) => ({ ...d, header: { ...d.header, notes: ev.target.value } }))}
+          placeholder="Anything worth noting: what is wrong, parts needed, who was there…" />
+        <p className="mt-2 text-[13px] text-slate-500">Printed on the certificate. Saved as you type.</p>
+      </Sheet>
       <QuickFailSheet open={quickOpen} onClose={() => setQuickOpen(false)} tag={insp.header.equipmentAssetId}
         onConfirm={(reason) => { update((d) => ({ ...d, result: { ...d.result, quickFail: true, overall: 'fail', overallReason: reason } })); setQuickOpen(false); window.setTimeout(() => setSignOpen(true), 150); }} />
       <FloorsSheet open={floorsOpen} onClose={() => setFloorsOpen(false)} building={{ id: insp.buildingId, clientId: insp.clientId }} floors={floors} />
@@ -567,53 +520,63 @@ function Banner({ tone, title, children }: { tone: 'amber' | 'green' | 'blue'; t
   return <div className={cx('mb-4 flex gap-3 rounded-2xl border p-4', c)}><span className="mt-0.5 shrink-0">{icon}</span><div><div className="font-semibold">{title}</div><div className="text-sm opacity-90">{children}</div></div></div>;
 }
 
-function Tick({ on, label }: { on: boolean; label: string }) {
-  return <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ring-inset', on ? 'bg-ink-950 text-white ring-ink-950' : 'text-slate-400 ring-slate-200')}>{on && <Check className="h-3 w-3" />}{label}</span>;
+/** Note and voice note: shown under the details and again at the end. */
+function NotesRow({ note, onNote, voice, className }: {
+  note: string; onNote: () => void; className?: string;
+  voice: { notes: NonNullable<Inspection['voiceNotes']>; onAdd: (b: Blob, s: number) => Promise<void>; onRemove: (id: string) => void };
+}) {
+  return (
+    <div className={cx('flex items-start gap-2', className)} data-notes-row>
+      <button type="button" onClick={onNote} data-add-note
+        className={cx('flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-semibold active:scale-[.98]',
+          note ? 'bg-brand-500/[.12] text-brand-800' : 'bg-black/[.05] text-slate-700')}>
+        {note ? <Check className="h-4 w-4" /> : <PenLine className="h-4 w-4" />}{note ? 'Note' : 'Add note'}
+      </button>
+      <div className="min-w-0 flex-1"><VoiceNotes compact notes={voice.notes} editable onAdd={voice.onAdd} onRemove={voice.onRemove} /></div>
+    </div>
+  );
 }
 
-/** The inspector's final call. The app suggests it from the checks; choosing the other way needs a reason. */
+/** The inspector's final call: Pass or Fail. The app suggests Fail when any check is not OK. */
 function OverallChoice({ derived, result, onChange, error }: {
   derived: ReturnType<typeof deriveResult>; result: Inspection['result']; error?: string;
   onChange: (patch: Partial<Inspection['result']>) => void;
 }) {
   const suggested = suggestedOverall(derived);
   const pick = result.overall ?? null;
+  const quick = !!result.quickFail;
+  const problems = derived.failedChecks;
   const btn = (v: 'pass' | 'fail') => {
     const on = pick === v;
     return (
-      <button type="button" aria-pressed={on} data-overall={v} onClick={() => { haptic(); onChange({ overall: v }); }}
-        className={cx('relative flex flex-col items-center justify-center rounded-[16px] px-3 pb-3 pt-7 text-center transition duration-150 active:scale-[.98]',
+      <button type="button" aria-pressed={on} data-overall={v} disabled={quick} onClick={() => { haptic(); onChange({ overall: v }); }}
+        className={cx('relative flex flex-col items-center justify-center rounded-[18px] px-3 pb-3.5 pt-7 text-center transition duration-150 active:scale-[.98] disabled:opacity-60',
           on ? (v === 'pass' ? 'bg-emerald-600 text-white shadow-[0_8px_20px_-10px_rgb(5_150_105/0.8)]' : 'bg-rose-600 text-white shadow-[0_8px_20px_-10px_rgb(225_29_72/0.8)]')
             : 'bg-black/[.05] text-slate-800 hover:bg-black/[.08]')}>
-        <span className="flex items-center gap-1.5 text-[19px] font-bold">{v === 'pass' ? <Check className="h-5 w-5" strokeWidth={2.8} /> : <X className="h-5 w-5" strokeWidth={2.8} />}{v === 'pass' ? 'Pass' : 'Fail'}</span>
-        <span className={cx('text-[13px] font-medium', on ? 'text-white/85' : 'text-slate-500')}>{v === 'pass' ? 'Fit for use' : 'Not fit for use'}</span>
-        {suggested === v && <span className={cx('absolute left-1/2 top-2 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-px text-[10.5px] font-bold uppercase tracking-[0.04em]', on ? 'bg-white/20 text-white' : 'bg-slate-500/[.12] text-slate-600')}>Suggested</span>}
+        <span className="flex items-center gap-1.5 text-[21px] font-bold">{v === 'pass' ? <Check className="h-6 w-6" strokeWidth={2.8} /> : <X className="h-6 w-6" strokeWidth={2.8} />}{v === 'pass' ? 'Pass' : 'Fail'}</span>
+        <span className={cx('text-[13px] font-medium', on ? 'text-white/85' : 'text-slate-500')}>{v === 'pass' ? 'Fit for use' : 'Do not use'}</span>
+        {suggested === v && !quick && <span className={cx('absolute left-1/2 top-2 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-px text-[10.5px] font-bold uppercase tracking-[0.04em]',
+          on ? 'bg-white/20 text-white' : v === 'fail' ? 'bg-rose-500/[.14] text-rose-700' : 'bg-emerald-500/[.14] text-emerald-700')}>Suggested</span>}
       </button>
     );
   };
   return (
     <div data-final-result>
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="text-[17px] font-semibold">Final result</span>
-        <span className="text-[13px] text-slate-500">Your decision. The checks suggest <b className="text-slate-700">{suggested === 'pass' ? 'Pass' : 'Fail'}</b>.</span>
-      </div>
-      <div className="grid grid-cols-2 gap-2">{btn('pass')}{btn('fail')}</div>
-      {pick && pick !== suggested && (
-        <input className={cx('input mt-2', error && !result.overallReason?.trim() && 'input-error')} value={result.overallReason ?? ''} maxLength={200}
+      <div className="text-[19px] font-bold tracking-[-0.02em]">Final result</div>
+      <p className={cx('mb-3 mt-0.5 text-[14px]', problems.length && !quick ? 'text-rose-700' : 'text-slate-500')} data-suggest-note>
+        {quick ? 'Marked not fit for use above.'
+          : problems.length ? `Check ${problems.map((n) => `#${n}`).join(', ')} is not OK, so we suggest Fail. You decide.`
+            : 'Everything checked is OK so far, so we suggest Pass. You decide.'}
+      </p>
+      <div className="grid grid-cols-2 gap-2.5">{btn('pass')}{btn('fail')}</div>
+      {pick && pick !== suggested && !quick && (
+        <input className="input mt-2.5" value={result.overallReason ?? ''} maxLength={200} data-overall-reason
           onChange={(e) => onChange({ overallReason: e.target.value })} aria-label="Reason for the final result"
-          placeholder={pick === 'pass' ? 'Why is it fit for use despite the failed check? (required)' : 'Why is it not fit for use? (required)'} />
+          placeholder={pick === 'pass' ? 'Why is it fit for use? (optional)' : 'What is wrong? (optional)'} />
       )}
       {error && <div className="mt-1.5 text-xs font-medium text-rose-600">{error}</div>}
     </div>
   );
-}
-
-function Verdict({ derived, retest, overall }: { derived: ReturnType<typeof deriveResult>; retest: boolean; overall: 'pass' | 'fail' | null }) {
-  if (overall === 'fail' && !derived.outOfService) return <div className="rounded-xl bg-rose-600 px-4 py-3 text-center font-semibold text-white">Not fit for use — marked by the inspector</div>;
-  if (overall === 'pass' && derived.outOfService) return <div className="rounded-xl bg-amber-500 px-4 py-3 text-center font-semibold text-white">Fit for use — re-test required</div>;
-  const [label, cls] = derived.outOfService ? ['Not fit for use — out of service', 'bg-rose-600'] : retest ? ['Fit for use — re-test required', 'bg-amber-500']
-    : derived.defectsIdentified ? ['Fit for use — defects rectified', 'bg-emerald-600'] : derived.maintenanceChecks.length ? ['Fit for use — maintenance advised', 'bg-sky-600'] : ['Fit for use', 'bg-emerald-600'];
-  return <div className={cx('rounded-xl px-4 py-3 text-center font-semibold text-white', cls)}>{label}</div>;
 }
 
 function ReviewPanel({ insp }: { insp: Inspection }) {
