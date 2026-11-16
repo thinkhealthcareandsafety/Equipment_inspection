@@ -135,3 +135,21 @@
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Sites map pins (Leaflet divIcons): a teardrop with the number still to inspect */
+.tm-pin { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); min-width: 34px; height: 34px; padding: 0 9px; display: grid; place-items: center;
+  border-radius: 17px; margin-top: -8px; background: var(--color-brand-600); color: #fff; font: 700 14px/1 Inter Variable, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgb(0 0 0 / 0.28), 0 0 0 2.5px #fff; cursor: pointer; transition: transform .15s ease; }
+.tm-pin::after { content: ''; position: absolute; left: 50%; bottom: -7px; width: 0; height: 0; transform: translateX(-50%);
+  border: 6px solid transparent; border-top: 7px solid var(--color-brand-600); border-bottom: 0; filter: drop-shadow(0 2px 1px rgb(0 0 0 / .15)); }
+.tm-pin.tm-done { background: #16a34a; } .tm-pin.tm-done::after { border-top-color: #16a34a; }
+.tm-pin.tm-oos { box-shadow: 0 2px 8px rgb(0 0 0 / 0.28), 0 0 0 2.5px #fff, 0 0 0 5px #e11d48; }
+.tm-pin.tm-on { transform: translate(-50%, -100%) scale(1.18); background: #0b1220; } .tm-pin.tm-on::after { border-top-color: #0b1220; }
+.tm-me { position: absolute; width: 18px; height: 18px; transform: translate(-50%, -50%); border-radius: 50%; background: #0ea5e9; box-shadow: 0 0 0 3px #fff, 0 0 0 10px rgb(14 165 233 / 0.18); }
+.leaflet-container { font-family: inherit; background: #eef0ec; }
+.leaflet-control-attribution { font-size: 10px; background: rgb(255 255 255 / 0.75) !important; }
+.leaflet-bar a { width: 36px !important; height: 36px !important; line-height: 36px !important; }
+.tm-pin.tm-group { height: 42px; min-width: 58px; padding: 0 11px; border-radius: 21px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; white-space: nowrap; }
+.tm-pin.tm-group small { font-size: 10.5px; font-weight: 600; opacity: .85; margin-top: 3px; white-space: nowrap; }
+/* Hide the hairline gaps between map tiles */
+.leaflet-container img.leaflet-tile { outline: 1px solid transparent; mix-blend-mode: normal; }

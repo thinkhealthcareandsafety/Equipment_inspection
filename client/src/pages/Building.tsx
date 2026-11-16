@@ -166,7 +166,7 @@ export function BuildingPage() {
             <button type="button" onClick={() => setPlanOpen(true)} className="flex flex-col items-center gap-1 rounded-[14px] bg-black/[.04] px-1 py-2.5 active:scale-[.98]"><CalendarPlus className="h-5 w-5 text-slate-500" /><span className="w-full truncate px-1 text-[13px] font-semibold text-slate-700">{visit ? dayLabel(visit.date) : 'Plan visit'}</span></button>
           </div>
         </div>
-        {(building.geo || building.address) && <SiteLocation building={building} canEdit={can.manageSites(user.role)} />}
+        <SiteLocation building={building} canEdit={can.manageSites(user.role)} />
       </Card>
 
       {/* At a glance: this quarter, who to call, when we go */}

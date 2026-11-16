@@ -71,6 +71,35 @@ export function directionsUrl(target: string, origin?: string): string {
   return `https://www.google.com/maps/dir/?${p}`;
 }
 
+/** The pin, exact or worked out from the address; null when there is none. */
+export function pinOf(geo: SiteGeo | null | undefined): { lat: number; lng: number } | null {
+  return geo?.lat != null && geo.lng != null && Number.isFinite(geo.lat) && Number.isFinite(geo.lng) ? { lat: geo.lat, lng: geo.lng } : null;
+}
+
+/**
+ * The keyless Google map shown in the app. With a pin it is a clean red marker on the building (a text search covers
+ * the pin with a card on a phone); with a starting point it is the driving route, with time and distance on the map.
+ */
+export function mapEmbedUrl(o: { geo: SiteGeo | null | undefined; fallback: string; origin?: string; satellite?: boolean; zoom?: number }): string {
+  const pin = pinOf(o.geo);
+  const target = pin ? `${pin.lat},${pin.lng}` : mapsTarget(o.geo, o.fallback);
+  const p = new URLSearchParams(o.origin ? { saddr: o.origin, daddr: target } : { q: target, z: String(o.zoom ?? 16) });
+  if (o.satellite) p.set('t', 'k');
+  p.set('output', 'embed');
+  return `https://maps.google.com/maps?${p}`;
+}
+
+/** "Salarpuria Sattva Knowledge City (Magma)" and "Raidurg, Hyderabad 500081" out of a long address. */
+export function splitAddress(address: string): { title: string; rest: string } {
+  const parts = address.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length <= 1) return { title: address.trim(), rest: '' };
+  // Skip leading unit / floor bits ("Unit 407", "14th Floor", "Block D") so the title is the building.
+  let i = 0;
+  while (i < parts.length - 1 && /^(unit|level|floor|tower|wing|block|parcel|plot|sy\.?|no\.?|ground|g\+|\d+(st|nd|rd|th)?\b)/i.test(parts[i])) i++;
+  const rest = parts.slice(i + 1).filter((s) => !/^(unit|phase|sy\.|plot|asset|nh-|off |opp |gate )|(mandal|hobli|district|road|rd\.?|village)$/i.test(s));
+  return { title: parts[i], rest: rest.slice(-2).join(', ') };
+}
+
 export function placeUrl(geo: SiteGeo | null | undefined, fallback: string): string {
   if (geo?.mapsUrl) return geo.mapsUrl;
   return `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: mapsTarget(geo, fallback) })}`;

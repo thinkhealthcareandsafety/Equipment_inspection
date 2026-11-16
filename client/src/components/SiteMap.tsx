@@ -1,61 +1,82 @@
 /**
- * Where a site is. On the site page it is one slim line in the summary card (address, where the units are,
- * Directions); the full map, with the route from your hotel or from where you are, opens on demand.
+ * Where a site is.
+ *  - On the site page: one row with a small map, the building, how far it is, and Directions.
+ *  - Tap it: the map sheet. Red pin on the building, Map / Satellite, route from where you are or from your hotel
+ *    (remembered), live distance, the address (copy), where the units are kept, call the site contact, navigate, share.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, Crosshair, ExternalLink, Map as MapIcon, MapPin, Navigation, Pencil, Route, Share2, X } from 'lucide-react';
+import { BedDouble, Check, Copy, Crosshair, ExternalLink, MapPin, Navigation, Pencil, Phone, Plus, Share2, X } from 'lucide-react';
 import {
-  directionsUrl, distanceKm, isShortMapsLink, mapsTarget, parseMapsCoords, placeUrl, type Building,
+  directionsUrl, distanceKm, isShortMapsLink, mapEmbedUrl, mapsTarget, parseMapsCoords, pinOf, placeUrl, splitAddress, type Building,
 } from '@think/shared';
 import { saveSiteLocation } from '../lib/store.ts';
+import { fmtKm, locateMe, useMyFix } from '../lib/nearMe.ts';
+import { MiniMap } from './MiniMap.tsx';
 import { Button, cx, Field, Sheet, useToast } from './ui.tsx';
 
-const FROM_KEY = 'think.routeFrom';
-const readFrom = () => { try { return localStorage.getItem(FROM_KEY) ?? ''; } catch { return ''; } };
-const keepFrom = (v: string) => { try { if (v) localStorage.setItem(FROM_KEY, v); else localStorage.removeItem(FROM_KEY); } catch { /* private mode */ } };
+const FROM_KEY = 'think.routeFromList';
+const readFrom = (): string[] => {
+  try {
+    const list = JSON.parse(localStorage.getItem(FROM_KEY) ?? 'null') as string[] | null;
+    if (Array.isArray(list)) return list.filter((s) => typeof s === 'string' && s.trim()).slice(0, 3);
+    const old = localStorage.getItem('think.routeFrom'); // the single place the first version remembered
+    return old ? [old] : [];
+  } catch { return []; }
+};
+const keepFrom = (v: string) => {
+  const list = [v, ...readFrom().filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 3);
+  try { localStorage.setItem(FROM_KEY, JSON.stringify(list)); } catch { /* private mode */ }
+  return list;
+};
 
-const fmtKm = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`);
 const placesOf = (b: Building) => (b.placement ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
 const fallbackOf = (b: Building) => [b.name, b.address || b.city].filter(Boolean).join(', ');
+/** Building name and area for the row: from the typed address, else from the map search text. */
+const labelOf = (b: Building) => {
+  const s = splitAddress(b.address || b.geo?.query || '');
+  return { title: s.title || b.name, rest: s.rest || b.city };
+};
 
-type Start = { kind: 'none' } | { kind: 'me' } | { kind: 'text'; text: string };
-
-/** One slim line at the foot of the site's summary card. */
+/** The location row at the foot of the site's summary card. */
 export function SiteLocation({ building, canEdit }: { building: Building; canEdit: boolean }) {
   const [editing, setEditing] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const fix = useMyFix();
   const geo = building.geo ?? null;
+  const pin = pinOf(geo);
   const has = !!(geo || building.address);
-  const target = mapsTarget(geo, fallbackOf(building));
-  const places = placesOf(building);
+  const { title, rest } = labelOf(building);
+  const away = fix && pin ? distanceKm(fix, pin) : null;
 
   if (!has && !canEdit) return null;
   return (
-    <div data-site-location className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t-[0.5px] border-black/[.08] bg-white px-4 py-3.5 sm:px-5">
+    <div data-site-location className="border-t-[0.5px] border-black/[.08] bg-white">
       {has ? (
-        <>
-          <button type="button" onClick={() => setMapOpen(true)} className="flex min-w-0 flex-1 basis-[260px] items-center gap-3 text-left" aria-label="Open the map">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-brand-50 text-brand-600"><MapPin className="h-5 w-5" /></span>
+        <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
+          <button type="button" onClick={() => setMapOpen(true)} data-open-map aria-label={`Map of ${building.name}`}
+            className="group flex min-w-0 flex-1 items-center gap-3 text-left active:opacity-80">
+            {pin
+              ? <MiniMap lat={pin.lat} lng={pin.lng} size={56} className="rounded-[14px]" />
+              : <span className="grid h-14 w-14 shrink-0 place-items-center rounded-[14px] bg-brand-50 text-brand-600"><MapPin className="h-6 w-6" /></span>}
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-semibold text-slate-900" title={building.address || geo?.query || ''}>{building.address || geo?.query}</span>
-              <span className="block truncate text-[13.5px] text-slate-500">{places.length ? `Units: ${places.join(' · ')}` : 'Map and route from your hotel'}</span>
+              <span className="line-clamp-2 text-[15.5px] font-semibold leading-snug text-slate-900 group-hover:underline">{title}</span>
+              <span className="block truncate text-[13.5px] leading-snug text-slate-500">
+                {away != null ? <b className="font-semibold text-slate-700">{fmtKm(away)} away · </b> : null}{rest}
+              </span>
             </span>
           </button>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button size="sm" icon={<MapIcon className="h-4 w-4" />} onClick={() => setMapOpen(true)}>Map</Button>
-            <a href={directionsUrl(target)} target="_blank" rel="noopener noreferrer">
-              <Button size="sm" variant="primary" icon={<Navigation className="h-4 w-4" />}>Directions</Button>
-            </a>
-            {canEdit && <button type="button" onClick={() => setEditing(true)} aria-label="Edit location"
-              className="grid h-9 w-9 place-items-center rounded-full text-slate-400 transition hover:bg-black/[.06] hover:text-slate-700"><Pencil className="h-4 w-4" /></button>}
-          </div>
-        </>
+          <a href={directionsUrl(mapsTarget(geo, fallbackOf(building)))} target="_blank" rel="noopener noreferrer" data-directions aria-label="Directions"
+            className="flex shrink-0 flex-col items-center gap-1 text-[12px] font-semibold text-brand-700 active:scale-95 sm:flex-row sm:gap-1.5 sm:rounded-full sm:bg-brand-600 sm:px-4 sm:py-2 sm:text-[14px] sm:text-white">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-brand-600 text-white shadow-[0_2px_8px_rgb(13_143_122/0.35)] sm:h-auto sm:w-auto sm:bg-transparent sm:shadow-none"><Navigation className="h-5 w-5 sm:h-4 sm:w-4" /></span>
+            Directions
+          </a>
+        </div>
       ) : (
-        <button type="button" data-add-location onClick={() => setEditing(true)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] border border-dashed border-brand-300 bg-brand-50 text-brand-600"><MapPin className="h-5 w-5" /></span>
+        <button type="button" data-add-location onClick={() => setEditing(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left sm:px-5">
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-[14px] border border-dashed border-brand-300 bg-brand-50 text-brand-600"><MapPin className="h-6 w-6" /></span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold text-brand-700">Add the office on Google Maps</span>
-            <span className="block truncate text-[13.5px] text-slate-500">Paste its link once. Everyone gets the map, the route and navigation.</span>
+            <span className="block text-[15.5px] font-semibold text-brand-700">Add the office location</span>
+            <span className="block truncate text-[13.5px] text-slate-500">Paste its Google Maps link once. Everyone gets the map and directions.</span>
           </span>
         </button>
       )}
@@ -65,65 +86,71 @@ export function SiteLocation({ building, canEdit }: { building: Building; canEdi
   );
 }
 
-/** The full map: route from a typed place (remembered on this device) or from where you are, live distance, navigation, share. */
-function MapSheet({ open, onClose, building, onEdit }: { open: boolean; onClose: () => void; building: Building; onEdit?: () => void }) {
+type Start = { kind: 'none' } | { kind: 'me' } | { kind: 'text'; text: string };
+
+/** The full map. */
+export function MapSheet({ open, onClose, building, onEdit }: { open: boolean; onClose: () => void; building: Building; onEdit?: () => void }) {
   const toast = useToast();
   const geo = building.geo ?? null;
   const fallback = fallbackOf(building);
   const target = mapsTarget(geo, fallback);
-  const pin = geo?.lat != null && geo.lng != null ? { lat: geo.lat, lng: geo.lng } : null;
+  const pin = pinOf(geo);
   const places = placesOf(building);
+  const { title, rest } = labelOf(building);
+  const contact = (building.contacts ?? []).find((c) => c.phone) ?? null;
 
+  const [satellite, setSatellite] = useState(false);
   const [start, setStart] = useState<Start>({ kind: 'none' });
-  const [fromText, setFromText] = useState(readFrom);
+  const [recent, setRecent] = useState<string[]>(readFrom);
+  const [typing, setTyping] = useState(false);
+  const [text, setText] = useState('');
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
   const [meFixed, setMeFixed] = useState<{ lat: number; lng: number } | null>(null); // the route uses the first fix; the distance stays live
   const [locating, setLocating] = useState(false);
   const watch = useRef<number | null>(null);
   const stopWatch = () => { if (watch.current != null) { navigator.geolocation?.clearWatch(watch.current); watch.current = null; } };
-  useEffect(() => { if (!open) { stopWatch(); setStart({ kind: 'none' }); setMeFixed(null); setLocating(false); } }, [open]);
+  useEffect(() => { if (!open) { stopWatch(); setStart({ kind: 'none' }); setMeFixed(null); setLocating(false); setTyping(false); } }, [open]);
   useEffect(() => stopWatch, []);
 
-  const useMyLocation = () => {
-    if (!('geolocation' in navigator)) { toast('This browser cannot share your location', 'err'); return; }
-    setLocating(true);
+  const fromMe = async () => {
+    if (start.kind === 'me') { clear(); return; }
+    if (!('geolocation' in navigator)) { toast('This phone cannot share its location here', 'err'); return; }
+    setLocating(true); setTyping(false);
+    const first = await locateMe();
+    setLocating(false);
+    if (!first) { toast('Allow location for this site in your browser, or tap your hotel instead', 'err'); return; }
+    setMe(first); setMeFixed(first); setStart({ kind: 'me' });
     stopWatch();
-    watch.current = navigator.geolocation.watchPosition(
-      (p) => {
-        const here = { lat: p.coords.latitude, lng: p.coords.longitude };
-        setMe(here); setMeFixed((f) => f ?? here); setLocating(false); setStart({ kind: 'me' });
-      },
-      (e) => {
-        setLocating(false);
-        toast(e.code === e.PERMISSION_DENIED ? 'Allow location for this site in your browser to see the route from you' : 'Could not find where you are. Type a place instead.', 'err');
-      },
-      { enableHighAccuracy: false, maximumAge: 30_000, timeout: 15_000 },
-    );
+    watch.current = navigator.geolocation.watchPosition((p) => setMe({ lat: p.coords.latitude, lng: p.coords.longitude }), () => {}, { maximumAge: 30_000 });
   };
-  const routeFromText = () => { const t = fromText.trim(); if (!t) return; keepFrom(t); stopWatch(); setStart({ kind: 'text', text: t }); };
-  const clearRoute = () => { stopWatch(); setStart({ kind: 'none' }); setMeFixed(null); };
+  const fromText = (t: string) => { const v = t.trim(); if (!v) return; setRecent(keepFrom(v)); stopWatch(); setStart({ kind: 'text', text: v }); setTyping(false); setText(''); };
+  const clear = () => { stopWatch(); setStart({ kind: 'none' }); setMeFixed(null); };
 
   const origin = start.kind === 'me' && meFixed ? `${meFixed.lat},${meFixed.lng}` : start.kind === 'text' ? start.text : '';
-  const embed = origin
-    ? `https://maps.google.com/maps?${new URLSearchParams({ saddr: origin, daddr: target, output: 'embed' })}`
-    : `https://maps.google.com/maps?${new URLSearchParams({ q: target, z: '16', output: 'embed' })}`;
+  const embed = mapEmbedUrl({ geo, fallback, origin: origin || undefined, satellite });
   const away = start.kind === 'me' && me && pin ? distanceKm(me, pin) : null;
   const navUrl = directionsUrl(target, start.kind === 'text' ? start.text : undefined);
 
   const share = async () => {
-    const text = `${building.name}, ${building.city}${building.address ? `\n${building.address}` : ''}${places.length ? `\nUnits: ${places.join('; ')}` : ''}`;
+    const msg = `${building.name}, ${building.city}${building.address ? `\n${building.address}` : ''}${places.length ? `\nUnits: ${places.join('; ')}` : ''}`;
     const url = placeUrl(geo, fallback);
-    try { if (navigator.share) { await navigator.share({ title: building.name, text, url }); return; } } catch { return; /* closed the share sheet */ }
-    window.open(`https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`, '_blank', 'noopener');
+    try { if (navigator.share) { await navigator.share({ title: building.name, text: msg, url }); return; } } catch { return; /* closed the share sheet */ }
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${msg}\n${url}`)}`, '_blank', 'noopener');
   };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(building.address || geo?.query || fallback); toast('Address copied'); } catch { toast('Could not copy on this browser', 'err'); }
+  };
+
+  const chip = (on: boolean) => cx('flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[14.5px] font-semibold ring-1 ring-inset transition active:scale-95',
+    on ? 'bg-ink-950 text-white ring-ink-950' : 'bg-white text-slate-700 ring-slate-200 hover:ring-slate-300');
 
   return (
     <Sheet open={open} onClose={onClose} wide="xl"
       title={<span className="flex items-baseline gap-2">{building.name}<span className="text-[15px] font-medium tracking-normal text-slate-500">{building.city}</span></span>}
       footer={<>
-        <a href={navUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1">
+        <a href={navUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1" data-start-nav>
           <Button variant="primary" className="w-full" icon={<Navigation className="h-4 w-4" />}>
-            <span className="truncate">Start navigation{start.kind === 'text' ? ` from ${start.text.split(',')[0]}` : ''}</span>
+            <span className="truncate">{start.kind === 'text' ? `Navigate from ${start.text.split(',')[0]}` : 'Start navigation'}</span>
           </Button>
         </a>
         <Button icon={<Share2 className="h-4 w-4" />} onClick={share} aria-label="Share location"><span className="hidden sm:inline">Share</span></Button>
@@ -131,41 +158,83 @@ function MapSheet({ open, onClose, building, onEdit }: { open: boolean; onClose:
           <Button icon={<ExternalLink className="h-4 w-4" />}><span className="hidden sm:inline">Google Maps</span></Button>
         </a>
       </>}>
-      <div className="relative -mx-5 h-[40dvh] min-h-[240px] bg-slate-100 sm:mx-0 sm:h-[46dvh] sm:overflow-hidden sm:rounded-[18px]">
-        <iframe key={embed} title={`Map of ${building.name}`} src={embed} loading="lazy" allowFullScreen
-          referrerPolicy="no-referrer-when-downgrade" className="absolute inset-0 h-full w-full border-0" />
-      </div>
-
-      <div className="mt-4 grid gap-5 md:grid-cols-2">
-        <div>
-          <div className="mb-1.5 flex items-center justify-between gap-2 text-[13px] font-semibold text-slate-500">
-            <span>Route from</span>
-            {start.kind !== 'none' && <button type="button" onClick={clearRoute} className="inline-flex items-center gap-1 hover:text-slate-800"><X className="h-3.5 w-3.5" />Clear</button>}
+      <div className="md:grid md:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)] md:gap-5">
+        {/* Map */}
+        <div data-map-frame className="relative -mx-5 h-[48dvh] min-h-[260px] bg-[#eef0ec] sm:mx-0 sm:overflow-hidden sm:rounded-[18px] md:h-[58dvh]">
+          <iframe key={embed} title={`Map of ${building.name}`} src={embed} loading="lazy" allowFullScreen
+            referrerPolicy="no-referrer-when-downgrade" className="absolute inset-0 h-full w-full border-0" />
+          <div className="absolute right-3 top-3 flex rounded-full bg-white/95 p-[3px] text-[13px] font-semibold shadow-[0_1px_4px_rgb(0_0_0/0.18)] backdrop-blur">
+            {(['Map', 'Satellite'] as const).map((m) => (
+              <button key={m} type="button" data-map-mode={m} onClick={() => setSatellite(m === 'Satellite')}
+                className={cx('h-8 rounded-full px-3 transition', (m === 'Satellite') === satellite ? 'bg-ink-950 text-white' : 'text-slate-600')}>{m}</button>
+            ))}
           </div>
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); routeFromText(); }}>
-            <input className="input min-w-0 flex-1" value={fromText} onChange={(e) => setFromText(e.target.value)} placeholder="Your hotel, station or area" aria-label="Route from" />
-            <Button type="submit" icon={<Route className="h-4 w-4" />} disabled={!fromText.trim()}>Route</Button>
-          </form>
-          <button type="button" onClick={useMyLocation} disabled={locating}
-            className={cx('mt-2 inline-flex items-center gap-1.5 text-[14px] font-semibold', start.kind === 'me' ? 'text-emerald-700' : 'text-brand-700 hover:underline')}>
-            {start.kind === 'me' ? <Check className="h-4 w-4" /> : <Crosshair className="h-4 w-4" />}
-            {locating ? 'Finding you…' : start.kind === 'me' ? 'Route from where you are' : 'Use where I am now'}
-          </button>
-          {start.kind !== 'none' && (
-            <p data-route-note className="mt-1.5 text-[13.5px] leading-snug text-slate-500">
-              {away != null ? <><b className="text-slate-900">{fmtKm(away)}</b> away in a straight line, updating as you move. </> : null}
-              Driving time and distance are on the map.
-            </p>
-          )}
-        </div>
-        <div className="min-w-0">
-          {building.address && <><div className="mb-1 text-[13px] font-semibold text-slate-500">Address</div><div className="text-[15px] leading-snug text-slate-800">{building.address}</div></>}
-          {places.length > 0 && (
-            <div className={building.address ? 'mt-3' : ''}>
-              <div className="mb-1 text-[13px] font-semibold text-slate-500">Where the units are</div>
-              <ul className="space-y-0.5">{places.map((p) => <li key={p} className="flex items-start gap-2 text-[15px] leading-snug"><span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />{p}</li>)}</ul>
+          {away != null && (
+            <div data-away className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-[14px] shadow-[0_1px_4px_rgb(0_0_0/0.18)] backdrop-blur">
+              <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400 opacity-60" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-sky-500" /></span>
+              <b className="tabular">{fmtKm(away)}</b><span className="text-slate-500">away</span>
             </div>
           )}
+        </div>
+
+        <div className="min-w-0">
+          {/* Get there */}
+          <div className="mt-4 md:mt-0">
+            <div className="mb-2 flex items-center justify-between text-[13px] font-semibold text-slate-500">
+              <span>Route from</span>
+              {start.kind !== 'none' && <button type="button" onClick={clear} className="inline-flex items-center gap-1 hover:text-slate-800"><X className="h-3.5 w-3.5" />Clear</button>}
+            </div>
+            <div className="scrollbar-none -mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5 sm:mx-0 sm:flex-wrap sm:px-0" data-route-from>
+              <button type="button" onClick={fromMe} disabled={locating} className={chip(start.kind === 'me')} data-from-me>
+                {start.kind === 'me' ? <Check className="h-4 w-4" /> : <Crosshair className="h-4 w-4" />}{locating ? 'Finding you…' : 'Where I am'}
+              </button>
+              {recent.map((r) => (
+                <button key={r} type="button" onClick={() => (start.kind === 'text' && start.text === r ? clear() : fromText(r))} className={cx(chip(start.kind === 'text' && start.text === r), 'max-w-[220px]')}>
+                  <BedDouble className="h-4 w-4 shrink-0" /><span className="truncate">{r.split(',')[0]}</span>
+                </button>
+              ))}
+              {!typing && (
+                <button type="button" onClick={() => setTyping(true)} className={cx(chip(false), 'text-brand-700')} data-from-other>
+                  <Plus className="h-4 w-4" />{recent.length ? 'Other place' : 'Hotel or place'}
+                </button>
+              )}
+            </div>
+            {typing && (
+              <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); fromText(text); }}>
+                <input autoFocus className="input min-w-0 flex-1" value={text} onChange={(e) => setText(e.target.value)} placeholder="Hotel, station or area" aria-label="Route from" enterKeyHint="go" />
+                <Button type="submit" variant="primary" disabled={!text.trim()}>Show route</Button>
+              </form>
+            )}
+            <p className="mt-2 text-[13px] leading-snug text-slate-500" data-route-note>
+              {start.kind === 'none' ? 'Pick where you start to see the route, drive time and km on the map.'
+                : start.kind === 'me' ? 'Route from where you are. The distance updates as you move.'
+                  : `Route from ${start.text}. Drive time and km are on the map.`}
+            </p>
+          </div>
+
+          {/* Details */}
+          <div className="mt-4 divide-y divide-black/[.07] overflow-hidden rounded-[16px] bg-black/[.03]">
+            <div className="flex items-start gap-3 px-4 py-3">
+              <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-rose-500" />
+              <div className="min-w-0 flex-1">
+                <div className="text-[15px] font-semibold leading-snug">{title}</div>
+                <div className="text-[14px] leading-snug text-slate-600">{building.address ? (building.address.startsWith(title) ? building.address.slice(title.length).replace(/^[\s,]+/, '') : building.address) || rest : rest}</div>
+              </div>
+              <button type="button" onClick={copy} aria-label="Copy address" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-black/[.06] hover:text-slate-800"><Copy className="h-4 w-4" /></button>
+            </div>
+            {places.length > 0 && (
+              <div className="px-4 py-3">
+                <div className="mb-1 text-[13px] font-semibold text-slate-500">Where the units are</div>
+                <ul className="space-y-0.5">{places.map((p) => <li key={p} className="flex items-start gap-2 text-[15px] leading-snug"><span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />{p}</li>)}</ul>
+              </div>
+            )}
+            {contact && (
+              <a href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-3 px-4 py-3 active:bg-black/[.04]" data-map-call>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-emerald-500/[.12] text-emerald-700"><Phone className="h-4 w-4" /></span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold">Call {contact.name}</span><span className="block truncate text-[13px] text-slate-500">{contact.role || 'Site contact'} · {contact.phone}</span></span>
+              </a>
+            )}
+          </div>
           {onEdit && (
             <button type="button" onClick={onEdit} className="mt-3 inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-slate-500 hover:text-slate-800">
               <Pencil className="h-3.5 w-3.5" />{geo?.exact ? 'Edit location' : 'Pin the exact building (paste its Google Maps link)'}
