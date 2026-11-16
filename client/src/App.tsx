@@ -20,7 +20,6 @@ import { Inspections } from './pages/Inspections.tsx';
 import { Reports } from './pages/Reports.tsx';
 import { Team } from './pages/Team.tsx';
 import { Admin } from './pages/Admin.tsx';
-import { Help } from './pages/Help.tsx';
 import { Schedule } from './pages/Schedule.tsx';
 import type { Role } from '@think/shared';
 
@@ -46,7 +45,6 @@ export function App() {
               <Route path="schedule" element={<Schedule />} />
               <Route path="team" element={<Guard ok={can.team}><Team /></Guard>} />
               <Route path="admin" element={<Guard ok={can.admin}><Admin /></Guard>} />
-              <Route path="help" element={<Help />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

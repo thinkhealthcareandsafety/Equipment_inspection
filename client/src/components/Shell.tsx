@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Bell, Building2, CalendarDays, ChartColumn, ChevronRight, ClipboardCheck, Cloud, CloudOff, Ellipsis, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, Search, Settings, Users,
+  Bell, Building2, CalendarDays, ChartColumn, ChevronRight, ClipboardCheck, Cloud, CloudOff, Ellipsis, LayoutDashboard, LogOut, RefreshCw, Search, Settings, Users,
 } from 'lucide-react';
 import { FindSheet } from './FindSheet.tsx';
 import { formatDateTime, isMine } from '@think/shared';
@@ -51,7 +51,6 @@ export function Shell() {
     { to: '/inspections', label: 'My inspections', icon: <ClipboardCheck className="h-5 w-5" />, show: user.role === 'inspector', badge: myDrafts },
     { to: '/team', label: 'Team', icon: <Users className="h-5 w-5" />, show: can.team(user.role) },
     { to: '/admin', label: 'Admin', icon: <Settings className="h-5 w-5" />, show: can.admin(user.role) },
-    { to: '/help', label: 'How to use', icon: <LifeBuoy className="h-5 w-5" />, show: true },
   ].filter((n) => n.show);
   // Phone tab bar: Home, Sites, Schedule, More. Reports and the rest live in More (Home links to Reports too).
   const primary = nav.filter((n) => ['Home', 'Sites', 'Schedule'].includes(n.label));
@@ -92,7 +91,6 @@ export function Shell() {
           {nav.map((n) => (
             <div key={n.label}>
               {n.label === 'Team' && <div className="px-3 pb-1.5 pt-5 text-[12px] font-semibold uppercase tracking-[0.05em] text-slate-400">Manage</div>}
-              {n.label === 'How to use' && <div className="pt-5" />}
               <NavLink to={n.to} end={n.to === '/'} className={({ isActive }) => cx('flex items-center gap-3 rounded-[10px] px-3 py-2 text-[16px] transition-colors duration-150',
                 isActive ? 'bg-brand-500/[.13] font-semibold text-brand-700' : 'font-medium text-slate-700 hover:bg-black/[.045] active:bg-black/[.08]')}>
                 {n.icon}<span className="flex-1">{n.label}</span>
