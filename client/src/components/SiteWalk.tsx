@@ -11,11 +11,11 @@ import { cx, EquipmentAvatar } from './ui.tsx';
 const ORDER: EquipmentType[] = ['wheelchair', 'scoop_stretcher', 'folding_stretcher'];
 const SHORT: Record<EquipmentType, string> = { wheelchair: 'Wheelchair', scoop_stretcher: 'Scoop stretcher', folding_stretcher: 'Folding stretcher' } as Record<EquipmentType, string>;
 
-export function SiteWalk({ floors, assets, here, onHere, block, onBlock, type, onType, onAddFloor, canEdit }: {
+export function SiteWalk({ floors, assets, here, onHere, block, onBlock, type, onType, onStart, onAddFloor, canEdit }: {
   floors: Floor[]; assets: Asset[];
   here: string; onHere: (floorId: string) => void;
   block: string; onBlock: (b: string) => void;
-  type: EquipmentType | ''; onType: (t: EquipmentType | '') => void;
+  type: EquipmentType | ''; onType: (t: EquipmentType | '') => void; onStart: (t: EquipmentType) => void;
   onAddFloor: (block: string) => void; canEdit: boolean;
 }) {
   const blocks = siteBlocks(floors);
@@ -60,21 +60,23 @@ export function SiteWalk({ floors, assets, here, onHere, block, onBlock, type, o
           <div className="mt-2 text-[13px] text-slate-500">{inBlock.length ? 'Tap your floor.' : 'Add the floor you are on.'} You can skip this.</div>
         )}
       </div>
-      {types.length > 1 && (
+      {types.length > 0 && (
         <div className="border-t-[0.5px] border-black/[.08] p-4 sm:p-5">
           {step(2, 'What are you inspecting?')}
+          <p className="-mt-1 mb-2.5 text-[13px] text-slate-500">Tap one to start the next unit. Or pick a unit from the list below.</p>
           <div className={cx('grid gap-2', types.length === 3 ? 'grid-cols-3' : 'grid-cols-2')} data-walk-types>
             {types.map((t) => {
               const all = assets.filter((a) => a.equipmentType === t);
               const todo = all.filter((a) => needsInspection(a)).length;
               const on = type === t;
               return (
-                <button key={t} type="button" onClick={() => onType(on ? '' : t)} aria-pressed={on}
+                <button key={t} type="button" onClick={() => (todo ? onStart(t) : onType(on ? '' : t))} aria-pressed={on} data-start-type={t}
                   className={cx('flex flex-col items-center gap-1 rounded-[16px] px-1.5 pb-2.5 pt-2 text-center ring-1 ring-inset transition active:scale-[.98]',
                     on ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-slate-200 hover:ring-slate-300')}>
                   <EquipmentAvatar type={t} size={46} />
                   <span className="text-[13.5px] font-semibold leading-tight">{SHORT[t] ?? EQUIPMENT_LABELS[t]}</span>
                   <span className={cx('text-[12.5px] font-medium', todo ? 'text-brand-700' : 'text-emerald-600')}>{todo ? `${todo} to do` : 'All done'} <span className="text-slate-400">· {all.length}</span></span>
+                  {todo > 0 && <span className="mt-0.5 rounded-full bg-brand-600 px-2.5 py-0.5 text-[12px] font-semibold text-white">Start</span>}
                 </button>
               );
             })}

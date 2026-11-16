@@ -214,6 +214,12 @@ export function BuildingPage() {
       {can.inspect(user.role) && (
         <SiteWalk floors={floors} assets={assets} here={here} onHere={setHere} block={block} onBlock={(b) => { setWalkBlock(b); }}
           type={type} onType={setType} canEdit={staff}
+          onStart={(t) => {
+            const todo = assets.filter((a) => a.equipmentType === t && needsInspection(a));
+            const rank = (a: Asset) => (hereFloor && a.floorId === hereFloor.id ? 0 : !a.floorId ? 1 : 2);
+            const next = todo.sort((a, b) => rank(a) - rank(b) || a.assetTag.localeCompare(b.assetTag, undefined, { numeric: true }))[0];
+            if (next) startInspection(next); else toast(`Every ${EQUIPMENT_LABELS[t].toLowerCase()} here is done for ${quarterName(quarter)}`);
+          }}
           onAddFloor={(b) => setFloorEdit({ name: '', block: b })} />
       )}
 

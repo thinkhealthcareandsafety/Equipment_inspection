@@ -28,7 +28,7 @@ import { PersonPicker, PhotoStrip, SignaturePad } from '../components/Inputs.tsx
 import { Badge, Button, Card, cx, Empty, EquipmentAvatar, Field, haptic, InspectionStatusBadge, Segmented, Sheet, useToast } from '../components/ui.tsx';
 import { DateField, Suggestions } from '../components/Pickers.tsx';
 import { floorLabel } from '@think/shared';
-import { suggestedOverall } from '@think/shared';
+import { isUnfit, suggestedOverall } from '@think/shared';
 import { VoiceNotes } from '../components/VoiceNotes.tsx';
 import { QuickFailSheet } from '../components/QuickFail.tsx';
 
@@ -197,7 +197,13 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
     catch (e) { toast((e as Error).message, 'err'); }
   };
 
-  const startNext = async (a: Asset) => { setDone(null); nav(`/inspections/${await openOrCreateInspection(a, user)}`, { replace: true }); };
+  const startNext = async (a: Asset) => {
+    setDone(null);
+    // Walking the same floor: a unit with no floor yet gets the floor of the one just done.
+    let unit = a;
+    if (!a.floorId && asset?.floorId) { await updateAsset(a, { floorId: asset.floorId, locationId: null }); unit = { ...a, floorId: asset.floorId, locationId: null }; }
+    nav(`/inspections/${await openOrCreateInspection(unit, user)}`, { replace: true });
+  };
 
   // Required header fields that are empty are shown even when details are folded.
   const missingHeader = HEADER_FIELDS.filter((f) => !f.linkedTo && ['technician', 'siteLocationDepartment', 'inspectionDate', 'nextDueDate'].includes(f.key) && !String(h[f.key] ?? '').trim());
@@ -412,15 +418,15 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
       <Sheet open={!!done} onClose={() => setDone(null)} title="Submitted">
         <div className="space-y-4">
           <div className={cx('rounded-2xl p-4 text-center font-semibold text-white', derived.outOfService ? 'bg-rose-600' : 'bg-emerald-600')}>
-            {derived.outOfService ? `${h.equipmentAssetId} is now OUT OF SERVICE` : `${h.equipmentAssetId} done. Certificate ready.`}
+            {isUnfit(derived, insp.result) ? `${h.equipmentAssetId} is now OUT OF SERVICE` : `${h.equipmentAssetId} done. Certificate ready.`}
           </div>
           {done?.next ? (
             <Button size="lg" variant="primary" className="w-full" onClick={() => startNext(done.next!)}>
               Start next: {done.next.assetTag} · {EQUIPMENT_LABELS[done.next.equipmentType]}<ArrowRight className="h-4 w-4" />
             </Button>
-          ) : <div className="text-center text-sm text-slate-500">Everything on this floor is inspected for this cycle.</div>}
+          ) : <div className="text-center text-sm text-slate-500">Nothing left to inspect here this quarter.</div>}
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={() => nav(`/sites/${insp.buildingId}${asset?.floorId ? `?floor=${asset.floorId}` : ''}`)}>Back to floor</Button>
+            <Button className="flex-1" onClick={() => nav(`/sites/${insp.buildingId}${asset?.floorId ? `?here=${asset.floorId}` : ''}`)}>Back to floor</Button>
             <Button className="flex-1" icon={<Download className="h-4 w-4" />} onClick={() => downloadInspectionPack(insp.id).catch((e) => toast(e.message, 'err'))}>PDF</Button>
           </div>
         </div>

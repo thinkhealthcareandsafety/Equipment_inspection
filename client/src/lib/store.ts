@@ -216,7 +216,9 @@ export async function nextDueOnFloor(current: Asset): Promise<Asset | null> {
   const sameFloor = due.filter((a) => (a.floorId ?? null) === (current.floorId ?? null));
   // Units whose floor is not recorded yet still need inspecting, so they follow once this floor is done.
   const pool = sameFloor.length ? sameFloor : due.filter((a) => !a.floorId);
-  return pool.sort((a, b) => a.assetTag.localeCompare(b.assetTag, undefined, { numeric: true }))[0] ?? null;
+  // Same product first, so a walk through the wheelchairs stays on wheelchairs.
+  return pool.sort((a, b) => Number(b.equipmentType === current.equipmentType) - Number(a.equipmentType === current.equipmentType)
+    || a.assetTag.localeCompare(b.assetTag, undefined, { numeric: true }))[0] ?? null;
 }
 
 /** Plans (or re-plans) a visit to a site. Everyone sees it after the next sync. */
