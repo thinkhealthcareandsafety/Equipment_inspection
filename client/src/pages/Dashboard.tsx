@@ -118,18 +118,16 @@ function ThisQuarter({ data, report, byCity }: { data: AllData; report: Report; 
   const attention = reviewQueue.length + mine.length + outList.length + (closing ? 1 : 0);
   const pct = total ? Math.round(share * 100) : 0;
 
-  const withDefects = report.assets.filter((a) => a.openDefects.length > 0).length;
   const sitesTotal = Math.max(report.groups.length, 1);
 
   return (
     <>
-      {/* The six numbers first: each one opens the list behind it */}
+      {/* The five numbers first: each one opens the list behind it */}
       <Card data-kpis className="mt-3 overflow-hidden">
-        <div className="grid grid-cols-2 gap-px bg-black/[.07] sm:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-px bg-black/[.07] md:grid-cols-5 [&>*:last-child]:col-span-2 md:[&>*:last-child]:col-span-1">
           <Kpi to="/reports?view=done" label="Done" value={done} sub={`of ${total} units · ${pct}%`} tone={done ? 'green' : 'muted'} bar={share} barTone="green" />
           <Kpi to="/reports?view=due" label="To inspect" value={todo} sub={`at ${sitesWithWork} ${sitesWithWork === 1 ? 'site' : 'sites'}`} tone={closing ? 'amber' : 'ink'} bar={total ? todo / total : 0} barTone={closing ? 'amber' : 'slate'} />
           <Kpi to="/reports?view=oos" label="Do not use" value={k.outOfService} sub="out of service" tone={k.outOfService ? 'red' : 'muted'} bar={total ? k.outOfService / total : 0} barTone="red" />
-          <Kpi to="/reports?view=defects" label="Faults to repair" value={k.openDefects} sub={k.openDefects ? `on the ${withDefects} failed unit${withDefects === 1 ? '' : 's'}` : 'none'} tone={k.openDefects ? 'red' : 'muted'} bar={total ? withDefects / total : 0} barTone="red" />
           <Kpi to="/sites" label="Sites finished" value={sitesDone} sub={`of ${report.groups.length} sites`} tone={sitesDone ? 'green' : 'muted'} bar={sitesDone / sitesTotal} barTone="green" />
           <Kpi to="/schedule" label="Visits planned" value={upcoming.length} sub={unplanned ? `${unplanned} ${unplanned === 1 ? 'site' : 'sites'} not planned` : 'every site planned'} tone="ink"
             bar={sitesWithWork ? (sitesWithWork - unplanned) / sitesWithWork : 1} barTone="brand" />
