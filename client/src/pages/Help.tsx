@@ -129,7 +129,7 @@ export function Help() {
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
             <div><strong>You choose Pass or Fail at the end.</strong> If any check is not OK the app suggests <strong>Fail</strong>, otherwise <strong>Pass</strong>. The choice is yours. <strong>Fail</strong> makes the unit red (<strong>Do not use</strong>) until it passes an inspection; <strong>Pass</strong> keeps it green.</div>
           </div>
-          <p><strong>Note and voice note:</strong> under the unit details and again at the end, next to Pass / Fail. Both are printed on (or linked from) the certificate.</p>
+          <p><strong>Note and voice note:</strong> at the end, next to Pass / Fail. Both are printed on (or linked from) the certificate.</p>
           <p><strong>After the repair:</strong> open the unit and tap <strong>Start re-test</strong>. A Pass puts it back in service.</p>
         </Card>
       </Section>

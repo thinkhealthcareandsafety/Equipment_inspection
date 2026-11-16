@@ -283,7 +283,6 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
                   }} />
               </div>
             ))}
-            <NotesRow className="mt-3" note={h.notes ?? ''} onNote={() => setNoteOpen(true)} voice={voice} />
             {!editDetails && missingHeader.length > 0 && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {missingHeader.map((f) => <HeaderInput key={f.key} f={f} insp={insp} t={t} update={update} error={err(`header.${f.key}`)} />)}
@@ -520,7 +519,7 @@ function Banner({ tone, title, children }: { tone: 'amber' | 'green' | 'blue'; t
   return <div className={cx('mb-4 flex gap-3 rounded-2xl border p-4', c)}><span className="mt-0.5 shrink-0">{icon}</span><div><div className="font-semibold">{title}</div><div className="text-sm opacity-90">{children}</div></div></div>;
 }
 
-/** Note and voice note: shown under the details and again at the end. */
+/** Note and voice note, at the end next to Pass / Fail. */
 function NotesRow({ note, onNote, voice, className }: {
   note: string; onNote: () => void; className?: string;
   voice: { notes: NonNullable<Inspection['voiceNotes']>; onAdd: (b: Blob, s: number) => Promise<void>; onRemove: (id: string) => void };
