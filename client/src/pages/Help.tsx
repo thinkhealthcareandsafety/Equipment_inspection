@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CalendarDays, Cloud, Ellipsis, FileText, Phone, PenLine, Printer, ScanLine, ShieldAlert } from 'lucide-react';
+import { CalendarDays, Cloud, Ellipsis, FileText, Phone, PenLine, ShieldAlert } from 'lucide-react';
 import { formatDate, quarterLabel, quarterName, quarterOf, shiftQuarter } from '@think/shared';
 import { Card, cx, PageHeader } from '../components/ui.tsx';
 
@@ -15,7 +15,6 @@ const SECTIONS = [
   { id: 'fails', label: 'When something fails' },
   { id: 'quarters', label: 'Quarters' },
   { id: 'plan', label: 'Schedule & contacts' },
-  { id: 'qr', label: 'QR labels' },
   { id: 'offline', label: 'No signal' },
   { id: 'manager', label: 'For the manager' },
   { id: 'faq', label: 'Questions' },
@@ -82,7 +81,6 @@ export function Help() {
             <Step n={1} title="Open the unit">
               <p>On Home tap <strong>Pick a site</strong>, choose the site, then tap the unit. Lost somewhere else in the app? Tap the <strong>magnifier</strong> at the top (on a computer: <strong>Find</strong> in the menu, or Ctrl+K) and type the site or the tag, for example <span className="whitespace-nowrap">"NKP"</span> or <span className="whitespace-nowrap">"NKP WC 4"</span>.</p>
               <p><strong>Reports</strong> is only for numbers and PDFs. To inspect, use <strong>Sites</strong>; if you are in Reports with a site chosen, tap <strong>Inspect at …</strong>.</p>
-              <p>Once QR labels are stuck on the units (see <strong>QR labels</strong> below), point the phone camera at the label instead, or tap <ScanLine className="inline h-4 w-4 -translate-y-px" /> <strong>Scan</strong>.</p>
             </Step>
             <Step n={2} title="Tap Start inspection">
               <p>Site, date, your name and the next due date are already filled in. Tap the <strong>floor</strong> the unit is on. If the app asks for the location, type where it is (for example "10th Floor · lift lobby").</p>
@@ -152,15 +150,6 @@ export function Help() {
           <p><CalendarDays className="mr-1 inline h-4 w-4 -translate-y-px text-brand-600" /><strong>Plan a visit:</strong> in <strong>Sites</strong> tap <strong>Plan</strong> next to a site (or open the site and tap <strong>Plan a visit</strong>). Pick the day and who goes, and add a note if needed. Everyone sees it.</p>
           <p><strong>Schedule</strong> (in the menu) shows every planned visit by week, and lists the sites with work left that have no visit yet, so nothing is forgotten. Home shows what is coming up.</p>
           <p><Phone className="mr-1 inline h-4 w-4 -translate-y-px text-emerald-600" /><strong>Site contact:</strong> open a site and tap <strong>Add site contact</strong>: the client's person to call on arrival (name, phone, role). Then one tap calls them or opens WhatsApp.</p>
-        </Card>
-      </Section>
-
-      <Section id="qr" title="QR labels">
-        <Card className="space-y-3 p-4 text-[15px] leading-relaxed text-slate-700 sm:p-5">
-          <p className="rounded-2xl bg-brand-500/[.08] p-3 text-slate-800">The units do not have QR labels yet. You print them from the app once and stick one on each unit. Until then, open units from <strong>Sites</strong> or the search on Home; nothing else changes.</p>
-          <p><strong>Print:</strong> open a site and tap <Printer className="inline h-4 w-4 -translate-y-px" /> <strong>QR labels</strong>. You get a PDF with 21 labels per A4 page, sized for standard 63.5 × 38.1 mm sticker sheets (often sold as "L7160"). Plain paper and clear tape also work. To print just a few, filter the site's list first. A single unit's label is on that unit's page (Label PDF).</p>
-          <p><strong>Stick:</strong> on the frame, where hands and cleaning will not rub it off and where the camera can reach.</p>
-          <p><strong>Scan:</strong> the phone's normal camera opens the unit. A new phone asks for the access code once.</p>
         </Card>
       </Section>
 

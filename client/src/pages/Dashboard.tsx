@@ -7,7 +7,7 @@
  */
 import { useMemo, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Archive, Building2, CalendarDays, CalendarPlus, ChevronRight, ClipboardCheck, PenLine, ScanLine, ShieldAlert } from 'lucide-react';
+import { Archive, Building2, CalendarDays, CalendarPlus, ChevronRight, ClipboardCheck, PenLine, ShieldAlert } from 'lucide-react';
 import {
   addDays, dayLabel, daysLeftIn, diffDays, EQUIPMENT_LABELS, formatDate, fyLabel, inQuarter, isMine, isOpen, pastQuarters, quarterElapsed,
   quarterLabel, quarterLength, quarterName, quarterOf, shiftQuarter, todayISO, weekday, type Quarter, peopleLabel
@@ -48,9 +48,8 @@ export function Dashboard() {
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row-reverse sm:items-center">
-          <div className="grid grid-cols-2 gap-3 sm:flex sm:shrink-0">
-            <Button size="lg" variant="primary" className="whitespace-nowrap !px-3 sm:!px-6" icon={<Building2 className="h-5 w-5 shrink-0" />} onClick={() => nav('/sites')}>Pick a site</Button>
-            <Button size="lg" className="whitespace-nowrap !px-3 sm:!px-6" icon={<ScanLine className="h-5 w-5 shrink-0" />} onClick={() => window.dispatchEvent(new Event('think:scan'))}>Scan label</Button>
+          <div className="flex sm:shrink-0">
+            <Button size="lg" variant="primary" className="w-full whitespace-nowrap sm:w-auto sm:!px-6" icon={<Building2 className="h-5 w-5 shrink-0" />} onClick={() => nav('/sites')}>Pick a site</Button>
           </div>
           <div className="min-w-0 sm:flex-1 2xl:w-[420px] 2xl:flex-none"><GlobalSearch data={data} /></div>
         </div>

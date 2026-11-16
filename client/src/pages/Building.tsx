@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Building2, CalendarPlus, Check, ChevronDown, ChevronRight, ClipboardCheck, Ellipsis, Factory, FileText, Phone, Plus, Printer, SquareCheck, Trash2, X } from 'lucide-react';
-import { downloadQrLabels } from '../lib/qr.ts';
+import { Building2, CalendarPlus, Check, ChevronDown, ChevronRight, ClipboardCheck, Ellipsis, Factory, FileText, Phone, Plus, SquareCheck, Trash2, X } from 'lucide-react';
 import {
   dayLabel, daysLeftIn, EQUIPMENT_LABELS, formatDate, missingDetails, needsInspection, quarterLabel, quarterLock, quarterName, quarterOf, type Asset, type EquipmentType, peopleLabel
 } from '@think/shared';
@@ -49,7 +48,6 @@ export function BuildingPage() {
   const [moveOpen, setMoveOpen] = useState(false);
   const [floorsOpen, setFloorsOpen] = useState(false);
   const [floorEdit, setFloorEdit] = useState<{ id?: string; name: string; block?: string } | null>(null);
-  const [printing, setPrinting] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [contacts, setContacts] = useState<{ startNew: boolean } | null>(null);
   const [po, setPo] = useState<{ startNew: boolean } | null>(null);
@@ -130,7 +128,6 @@ export function BuildingPage() {
               <span className="absolute right-0 top-12 z-40 flex w-56 flex-col overflow-hidden rounded-[16px] bg-white p-1.5 text-[16px] font-medium tracking-normal shadow-lift ring-1 ring-black/5">
                 {staff && <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); setAddUnit(true); }}><Plus className="h-5 w-5 text-brand-600" />Add unit</button>}
                 {staff && <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); setBuildingsOpen(true); }}><Building2 className="h-5 w-5 text-slate-500" />Buildings</button>}
-                <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={async () => { setMenu(false); setPrinting(true); try { await downloadQrLabels(assets, building); } catch (e) { toast((e as Error).message, 'err'); } finally { setPrinting(false); } }}><Printer className="h-5 w-5 text-slate-500" />QR labels</button>
                 <Link to={`/reports?city=${encodeURIComponent(building.city)}&buildingId=${building.id}`} className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 hover:bg-black/[.04]"><FileText className="h-5 w-5 text-slate-500" />Site report</Link>
               </span>
             </>}
@@ -143,10 +140,6 @@ export function BuildingPage() {
         actions={<div className="hidden flex-wrap gap-2 sm:flex">
           {staff && <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAddUnit(true)} data-add-unit>Add unit</Button>}
           {staff && <Button icon={<Building2 className="h-4 w-4" />} onClick={() => setBuildingsOpen(true)} data-buildings-button>Buildings{blocks.length > 1 ? ` · ${blocks.length}` : ''}</Button>}
-          <Button icon={<Printer className="h-4 w-4" />} disabled={printing} title="A4 sheets of 21 QR stickers for every unit shown below"
-            onClick={async () => { setPrinting(true); try { await downloadQrLabels(visible.length ? visible : assets, building, visible.length && visible.length < assets.length ? `${building.name} QR labels (${visible.length} selected).pdf` : undefined); } catch (e) { toast((e as Error).message, 'err'); } finally { setPrinting(false); } }}>
-            {printing ? 'Preparing…' : `QR labels${visible.length && visible.length < assets.length ? ` (${visible.length})` : ''}`}
-          </Button>
           <Link to={`/reports?city=${encodeURIComponent(building.city)}&buildingId=${building.id}`}><Button>Site report</Button></Link>
         </div>} />
 

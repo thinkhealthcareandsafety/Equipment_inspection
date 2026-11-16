@@ -2,9 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Bell, Building2, CalendarDays, ChartColumn, ChevronRight, ClipboardCheck, Cloud, CloudOff, Ellipsis, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, ScanLine, Search, Settings, Users,
+  Bell, Building2, CalendarDays, ChartColumn, ChevronRight, ClipboardCheck, Cloud, CloudOff, Ellipsis, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, Search, Settings, Users,
 } from 'lucide-react';
-import { ScanSheet } from './ScanSheet.tsx';
 import { FindSheet } from './FindSheet.tsx';
 import { formatDateTime, isMine } from '@think/shared';
 import { db, wipeLocal } from '../lib/db.ts';
@@ -25,7 +24,6 @@ export function Shell() {
   const [more, setMore] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [scanOpen, setScanOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   // Ctrl+K / Cmd+K / "/" opens Find from anywhere (not while typing in a field)
   useEffect(() => {
@@ -55,17 +53,10 @@ export function Shell() {
     { to: '/admin', label: 'Admin', icon: <Settings className="h-5 w-5" />, show: can.admin(user.role) },
     { to: '/help', label: 'How to use', icon: <LifeBuoy className="h-5 w-5" />, show: true },
   ].filter((n) => n.show);
-  // Phone tab bar: Home, Sites, a big Scan button, Schedule, More. Reports and the rest live in More (Home links to Reports too).
+  // Phone tab bar: Home, Sites, Schedule, More. Reports and the rest live in More (Home links to Reports too).
   const primary = nav.filter((n) => ['Home', 'Sites', 'Schedule'].includes(n.label));
   const secondary = nav.filter((n) => !primary.includes(n));
   const moreBadge = secondary.reduce((s, n) => s + (n.badge ?? 0), 0);
-
-  // Any screen can open the scanner (Home's big Scan button) without prop drilling.
-  useEffect(() => {
-    const open = () => setScanOpen(true);
-    window.addEventListener('think:scan', open);
-    return () => window.removeEventListener('think:scan', open);
-  }, []);
 
   const chooseName = (name: string) => {
     const s = getSession();
@@ -93,8 +84,7 @@ export function Shell() {
           </div>
         </div>
         <div className="px-3 pb-3">
-          <Button variant="primary" className="w-full" icon={<ScanLine className="h-5 w-5" />} onClick={() => setScanOpen(true)}>Scan a unit</Button>
-          <button type="button" onClick={() => setFindOpen(true)} className="mt-2 flex h-10 w-full items-center gap-2.5 rounded-[12px] bg-black/[.05] px-3 text-left text-[15px] text-slate-500 transition hover:bg-black/[.08]">
+          <button type="button" onClick={() => setFindOpen(true)} className="flex h-10 w-full items-center gap-2.5 rounded-[12px] bg-black/[.05] px-3 text-left text-[15px] text-slate-500 transition hover:bg-black/[.08]">
             <Search className="h-[18px] w-[18px]" /><span className="flex-1">Find a site or unit</span><kbd className="rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-400 shadow-[0_0_0_0.5px_rgb(0_0_0/0.12)]">Ctrl K</kbd>
           </button>
         </div>
@@ -152,12 +142,8 @@ export function Shell() {
 
       {/* Mobile tab bar */}
       <nav className="material safe-bottom fixed inset-x-0 bottom-0 z-30 border-t-[0.5px] border-black/10 lg:hidden">
-        <div className="mx-auto grid max-w-lg grid-cols-5 px-2 pt-1.5">
-          {[...primary.slice(0, 2), null, ...primary.slice(2)].map((n) => n === null ? (
-            <button key="scan" onClick={() => setScanOpen(true)} className="flex flex-col items-center gap-0.5 py-1 text-[10.5px] font-semibold text-brand-700 transition active:scale-95" aria-label="Scan a unit's QR label">
-              <span className="-mt-5 grid h-[52px] w-[52px] place-items-center rounded-[16px] bg-brand-600 text-white shadow-lift"><ScanLine className="h-[26px] w-[26px]" /></span>Scan
-            </button>
-          ) : (
+        <div className="mx-auto grid max-w-lg grid-cols-4 px-2 pt-1.5">
+          {primary.map((n) => (
             <NavLink key={n.label} to={n.to} end={n.to === '/'} className={({ isActive }) => cx('relative flex flex-col items-center gap-0.5 rounded-xl py-1 text-[10.5px] font-medium transition active:scale-95',
               isActive ? 'text-brand-700' : 'text-slate-500')}>
               <span className="[&_svg]:h-[26px] [&_svg]:w-[26px]">{n.icon}</span>{n.label}
@@ -193,7 +179,6 @@ export function Shell() {
         onPick={chooseName} current={unnamed ? undefined : user.name} title="Who is using this device?" />
       <SyncSheet open={syncOpen} onClose={() => setSyncOpen(false)} />
       <NotificationsSheet open={notesOpen} onClose={() => setNotesOpen(false)} />
-      <ScanSheet open={scanOpen} onClose={() => setScanOpen(false)} />
       <FindSheet open={findOpen} onClose={() => setFindOpen(false)} />
     </div>
   );
