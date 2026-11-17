@@ -123,7 +123,10 @@ export function EquipmentArt({ type, size = 44, tone = 'default', className, pho
   const radius = Math.round(size * 0.26);
   const [failed, setFailed] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
-  const real = !!photo && !photoFailed;
+  // A real photo always: the product's own photo when known, else a real photo of the type (public/equipment/photo-*.jpg).
+  if (!photo || photoFailed) photo = `${import.meta.env.BASE_URL}equipment/photo-${type}.jpg`;
+  const [typeFailed, setTypeFailed] = useState(false);
+  const real = !typeFailed;
   return (
     <div className={cx('relative shrink-0', className)} style={{ width: size, height: size }}>
       <div className={cx('h-full w-full overflow-hidden shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.06)]',
@@ -131,7 +134,7 @@ export function EquipmentArt({ type, size = 44, tone = 'default', className, pho
         style={{ borderRadius: radius }}>
         {real ? (
           <img src={photo!} alt="" width={size} height={size} draggable={false} decoding="async" loading="lazy" data-product-photo
-            onError={() => setPhotoFailed(true)} className="pointer-events-none h-full w-full select-none object-contain p-[6%]" />
+            onError={() => (photo!.includes('/equipment/photo-') ? setTypeFailed(true) : setPhotoFailed(true))} className="pointer-events-none h-full w-full select-none object-contain p-[6%]" />
         ) : failed ? (
           <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden="true">
             {type === 'wheelchair' ? <Wheelchair /> : type === 'scoop_stretcher' ? <ScoopStretcher /> : <FoldingStretcher />}
