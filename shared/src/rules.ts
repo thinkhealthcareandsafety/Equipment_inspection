@@ -76,6 +76,45 @@ export function suggestedOverall(d: Pick<DerivedResult, 'failedChecks' | 'testFa
   return d.failedChecks.length > 0 || d.testFailed ? 'fail' : 'pass';
 }
 
+/** Plain fixes for the usual failures, picked from the failed checks' words. */
+const FIXES: [RegExp, string][] = [
+  [/punctur|no air|tyre|tire|pressure/i, 'Fill air in the tyres or repair the tyre'],
+  [/castor|axle|bearing|\bwheels?\b(?! locks?)/i, 'Repair or replace the wheel'],
+  [/brake|wheel locks?|braking|stop/i, 'Fix the brakes'],
+  [/footrest|armrest|leg support/i, 'Replace the armrests / footrests'],
+  [/belt|strap|restraint|harness/i, 'Replace the straps / safety belt'],
+  [/fabric|cushion|seat|backrest|stitch|canvas/i, 'Replace the seat / fabric'],
+  [/hinge|pivot|latch|catch|pin|fold|spreader|joining|release/i, 'Repair the locks and hinges'],
+  [/frame|crack|bent|weld|rust|corros|broken|break/i, 'Repair or replace the frame'],
+  [/anti-?tipper|stabil|shaky|unstable/i, 'Fix the stability (anti-tipper / frame)'],
+  [/grease|oil|lubric/i, 'Oil and grease the moving parts'],
+];
+
+/**
+ * What has to be fixed on a failed unit, in short plain words, ending with "then re-inspect"
+ * (e.g. "Fill air in the tyres or repair the tyre; Fix the brakes, then re-inspect").
+ * Order: the inspector's own words; short fixes picked from the remarks; a written "Corrective action:"; fixes from the check names.
+ */
+export function correctiveAction(t: ChecklistTemplate, insp: Pick<Inspection, 'checks' | 'result'>): string {
+  const done = (s: string) => `${s.replace(/[.,\s]+$/, '')}, then re-inspect`;
+  const own = insp.result.correctiveAction?.trim();
+  if (own) return done(own);
+  const failed = insp.checks.filter((c) => c.status === 'F');
+  const pick = (text: string) => {
+    let fixes = FIXES.filter(([re]) => re.test(text)).map(([, fix]) => fix);
+    if (fixes.includes(FIXES[0][1])) fixes = fixes.filter((f) => f !== FIXES[1][1]); // the tyre fix already covers the wheel
+    return fixes.slice(0, 3);
+  };
+  const fromWords = pick([...failed.map((c) => c.remark), insp.result.overallReason ?? ''].join(' | '));
+  if (fromWords.length) return done(fromWords.join('; '));
+  const written = failed.map((c) => c.remark.match(/corrective action:\s*(.+)$/i)?.[1]).find(Boolean);
+  if (written) return done(written.replace(/\s*(and\s+)?re-?test\.?$/i, ''));
+  const fromChecks = pick(failed.map((c) => t.checks.find((i) => i.no === c.no)?.label ?? '').join(' | '));
+  if (fromChecks.length) return done(fromChecks.join('; '));
+  const why = (insp.result.overallReason || failed[0]?.remark || '').trim();
+  return done(why ? `Repair: ${why}` : 'Repair the unit');
+}
+
 /** True when an inspection recorded the old Functional / Load Test (it is printed only for those). */
 export function hasFunctionalTest(ft: FunctionalTest): boolean {
   return ft.required === 'yes' || ft.required === 'no';
@@ -228,8 +267,7 @@ export function assetAfterInspection(t: ChecklistTemplate, asset: Asset, insp: I
   if (insp.result.overall) {
     if (unfit) {
       status = 'out_of_service';
-      const items = d.failedChecks.map((n) => `#${n}`).concat(d.testFailed ? ['load test'] : []);
-      reason = `Failed${items.length ? ` (${items.join(', ')})` : ''}${why ? `: ${why}` : ''} — do not use until it passes an inspection`;
+      reason = `Fix: ${correctiveAction(t, insp)}`;
     }
     return {
       status, statusReason: reason, openDefects: unfit ? defects : [], lastInspectionId: insp.id, lastInspectionDate: insp.header.inspectionDate,

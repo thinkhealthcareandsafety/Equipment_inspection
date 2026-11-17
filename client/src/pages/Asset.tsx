@@ -16,6 +16,9 @@ import { Skeleton } from './Dashboard.tsx';
 import { floorLabel, type Floor } from '@think/shared';
 import { UnitPlace } from '../components/FloorTools.tsx';
 import { RedoSheet } from '../components/UnitTools.tsx';
+import { productPhotoFor, uploadProductPhoto, useProductPhotos } from '../lib/products.ts';
+import { productKeys, productLabel } from '@think/shared';
+import { Camera } from 'lucide-react';
 
 export function AssetPage() {
   const { assetId = '' } = useParams();
@@ -64,7 +67,7 @@ export function AssetPage() {
     <>
       <PageHeader back={`/sites/${asset.buildingId}`}
         title={<span className="flex items-center gap-4">
-          <EquipmentAvatar type={asset.equipmentType} size={76} tone={asset.status === 'out_of_service' ? 'red' : asset.status === 'retest_required' ? 'amber' : 'default'} />
+          <ProductPhoto asset={asset} canEdit={can.inspect(user.role)} tone={asset.status === 'out_of_service' ? 'red' : asset.status === 'retest_required' ? 'amber' : 'default'} />
           <span className="min-w-0">
             <span className="block break-all text-[26px] sm:text-[34px]">{asset.assetTag}</span>
             <span className="mt-1 block text-[15px] font-medium tracking-normal text-slate-500">{EQUIPMENT_LABELS[asset.equipmentType]} · {building?.name}, {building?.city}</span>
@@ -77,7 +80,7 @@ export function AssetPage() {
           <span className="flex flex-wrap items-center gap-2"><AssetStatusBadge status={asset.status} /><QuarterBadge asset={asset} /></span>
         </span>}
         actions={can.inspect(user.role) && (draft || !lock) ? <Button variant={needsRetest ? 'danger' : 'primary'} size="lg" className="w-full sm:w-auto" icon={<ClipboardCheck className="h-5 w-5" />} onClick={start}>
-          {draft ? 'Continue inspection' : needsRetest ? 'Start re-test' : 'Start inspection'}</Button> : undefined} />
+          {draft ? 'Continue inspection' : needsRetest ? 'Re-inspect' : 'Start inspection'}</Button> : undefined} />
 
       {lock && !draft && (
         <div data-quarter-done className="mb-6 flex flex-wrap items-center gap-3 rounded-[20px] bg-emerald-500/[.09] p-4 ring-1 ring-emerald-500/20 sm:p-5">
@@ -96,7 +99,7 @@ export function AssetPage() {
       {asset.status === 'out_of_service' && (
         <div className="mb-6 flex gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-          <div><div className="font-semibold">Do not use — out of service</div><div className="text-sm">{asset.statusReason}</div></div>
+          <div><div className="font-semibold">Do not use</div><div className="text-[15px] leading-snug" data-fix>{asset.statusReason}</div></div>
         </div>
       )}
 
@@ -179,6 +182,32 @@ export function AssetPage() {
       {lastSigned && canRedo && <RedoSheet open={redo} onClose={() => setRedo(false)} insp={lastSigned} asset={asset} />}
       <EditAsset open={edit} onClose={() => setEdit(false)} asset={asset} floors={data.floors ?? []} locations={data.locations ?? []} onSaved={() => toast('Asset updated')} />
     </>
+  );
+}
+
+/** The unit's picture: the real photo of its product when there is one; staff can add or change it (one photo per model). */
+function ProductPhoto({ asset, canEdit, tone }: { asset: Asset; canEdit: boolean; tone: 'default' | 'red' | 'amber' }) {
+  const toast = useToast();
+  const photos = useProductPhotos();
+  const [busy, setBusy] = useState(false);
+  const photo = productPhotoFor(asset, photos);
+  const known = productKeys(asset).length > 0;
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    try { const name = await uploadProductPhoto(asset, file); toast(`Photo saved for every ${name}`); }
+    catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-1.5" data-product>
+      <EquipmentAvatar type={asset.equipmentType} size={photo ? 96 : 76} tone={tone} photo={photo} />
+      {canEdit && known && (
+        <label className="inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-semibold text-brand-700 hover:underline" data-product-photo-add>
+          <Camera className="h-3.5 w-3.5" />{busy ? 'Saving…' : photo ? 'Change photo' : `Add ${productLabel(asset) || 'product'} photo`}
+          <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+      )}
+    </div>
   );
 }
 

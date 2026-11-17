@@ -26,6 +26,13 @@ api.post('/auth/login', async (req, res) => {
 api.use(requireAuth);
 api.get('/auth/me', (req, res) => res.json(req.user));
 
+/** Which products have a photo, with a version for caching. */
+api.get('/product-photos', async (_req, res) => {
+  const db = await getDb();
+  const rows = (await db.query<{ key: string; label: string; updated_at: Date }>(`SELECT key, label, updated_at FROM product_photos ORDER BY key`)).rows;
+  res.json(rows.map((r) => ({ key: r.key, label: r.label, v: new Date(r.updated_at).getTime() })));
+});
+
 /** The calendar feed link (see services/calendarFeed.ts). */
 api.get('/calendar-link', (_req, res) => res.json({ url: calendarUrl() }));
 

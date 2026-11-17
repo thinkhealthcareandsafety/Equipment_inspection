@@ -38,6 +38,8 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
           { urlPattern: /\/api\/photos\//, handler: 'CacheFirst', options: { cacheName: 'photos', expiration: { maxEntries: 500 } } },
+          // Product photos (one per model); the URL carries a version, so a new photo is a new URL
+          { urlPattern: /\/api\/product-photo\?/, handler: 'CacheFirst', options: { cacheName: 'product-photos', expiration: { maxEntries: 200 }, cacheableResponse: { statuses: [200] } } },
           // OpenStreetMap tiles for the site cards and the sites map (kept a week, as the tile server allows)
           { urlPattern: /^https:\/\/tile\.openstreetmap\.org\//, handler: 'StaleWhileRevalidate', options: { cacheName: 'map-tiles', expiration: { maxEntries: 600, maxAgeSeconds: 7 * 24 * 3600 }, cacheableResponse: { statuses: [0, 200] } } },
         ],

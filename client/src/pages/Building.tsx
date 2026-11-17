@@ -12,6 +12,7 @@ import { AssetStatusBadge, Badge, Bar, Button, Card, Chip, cx, DismissButton, Em
 import { Select } from '../components/Pickers.tsx';
 import { ContactLine, ContactsSheet, DateTile, nextVisit, ScheduleSheet } from '../components/Plan.tsx';
 import { SiteLocation } from '../components/SiteMap.tsx';
+import { productPhotoFor, useProductPhotos } from '../lib/products.ts';
 import { PoCell, PurchaseOrderSheet } from '../components/Documents.tsx';
 import { Skeleton } from './Dashboard.tsx';
 import { rememberSite, textMatches } from '../lib/search.ts';
@@ -30,6 +31,7 @@ export function BuildingPage() {
   useEffect(() => { if (buildingId) rememberSite(buildingId); }, [buildingId]);
   const [params, setParams] = useSearchParams();
   const user = useUser();
+  const products = useProductPhotos();
   const nav = useNavigate();
   const toast = useToast();
   const dialogs = useDialogs();
@@ -247,13 +249,16 @@ export function BuildingPage() {
               <li key={a.id} data-unit={a.assetTag} className={cx('flex items-center gap-3 px-4 py-3.5 sm:px-5', selected.has(a.id) && 'bg-brand-50/60')}>
                 {selecting && <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={selected.has(a.id)} onChange={() => toggle(a.id)} />}
                 <Link to={`/assets/${a.id}`} className="flex min-w-0 flex-1 items-center gap-3.5" onClick={(e) => { if (selecting) { e.preventDefault(); toggle(a.id); } }}>
-                  <EquipmentAvatar type={a.equipmentType} size={58} tone={a.status === 'out_of_service' ? 'red' : a.status === 'retest_required' ? 'amber' : 'default'} />
+                  <EquipmentAvatar type={a.equipmentType} size={58} photo={productPhotoFor(a, products)} tone={a.status === 'out_of_service' ? 'red' : a.status === 'retest_required' ? 'amber' : 'default'} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-[17px] font-semibold tracking-[-0.01em]">{a.assetTag}</span>
                       {a.status !== 'in_service' && <AssetStatusBadge status={a.status} />}
                     </div>
                     <Make asset={a} />
+                    {a.status === 'out_of_service' && a.statusReason && (
+                      <div className="mt-1 line-clamp-2 text-[13.5px] font-medium leading-snug text-rose-700" data-fix>{a.statusReason}</div>
+                    )}
                     <div className="mt-0.5 truncate text-[13px] text-slate-500">
                       {EQUIPMENT_LABELS[a.equipmentType]}{where ? ` · ${where}` : ''} · {a.lastInspectionDate ? `Last inspected ${formatDate(a.lastInspectionDate)}` : 'Never inspected'}
                     </div>
@@ -261,8 +266,8 @@ export function BuildingPage() {
                   <div className="hidden sm:block"><QuarterBadge asset={a} short /></div>
                 </Link>
                 {!selecting && can.inspect(user.role) && (retest ? (
-                  <Button size="sm" variant="danger" icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => startInspection(a)} aria-label={`Re-test ${a.assetTag}`}>
-                    <span>Re-test</span>
+                  <Button size="sm" variant="danger" icon={<ClipboardCheck className="h-4 w-4" />} onClick={() => startInspection(a)} aria-label={`Re-inspect ${a.assetTag}`}>
+                    <span>Re-inspect</span>
                   </Button>
                 ) : lock ? (
                   <span title={`Done for ${quarterName(lock.quarter)}. The ${quarterName(lock.opens)} inspection opens on ${formatDate(lock.opens.from)}.`}

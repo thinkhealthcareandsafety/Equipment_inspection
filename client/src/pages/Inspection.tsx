@@ -28,7 +28,7 @@ import { PersonPicker, PhotoStrip, SignaturePad } from '../components/Inputs.tsx
 import { Badge, Button, Card, cx, Empty, EquipmentAvatar, Field, haptic, InspectionStatusBadge, Sheet, useToast } from '../components/ui.tsx';
 import { DateField } from '../components/Pickers.tsx';
 import { floorLabel } from '@think/shared';
-import { isUnfit, suggestedOverall } from '@think/shared';
+import { correctiveAction, isUnfit, suggestedOverall } from '@think/shared';
 import { VoiceNotes } from '../components/VoiceNotes.tsx';
 import { QuickFailSheet } from '../components/QuickFail.tsx';
 
@@ -329,6 +329,7 @@ function Editor({ initial, template: t }: { initial: Inspection; template: Check
           {/* Finish: the inspector's Pass / Fail, then anything to add */}
           <Card id="sec-result" className="p-4 sm:p-5">
             <OverallChoice derived={derived} result={insp.result} error={err('result.overall')}
+              fixSuggestion={correctiveAction(t, { checks: insp.checks, result: { ...insp.result, correctiveAction: '' } }).replace(/, then re-inspect$/, '')}
               onChange={(patch) => update((d) => ({ ...d, result: { ...d.result, ...patch } }))} />
             <div className="mt-5 border-t-[0.5px] border-black/[.08] pt-4" data-notes-end>
               <div className="mb-2 text-[15px] font-semibold">Anything to add?</div>
@@ -537,8 +538,8 @@ function NotesRow({ note, onNote, voice, className }: {
 }
 
 /** The inspector's final call: Pass or Fail. The app suggests Fail when any check is not OK. */
-function OverallChoice({ derived, result, onChange, error }: {
-  derived: ReturnType<typeof deriveResult>; result: Inspection['result']; error?: string;
+function OverallChoice({ derived, result, onChange, error, fixSuggestion }: {
+  derived: ReturnType<typeof deriveResult>; result: Inspection['result']; error?: string; fixSuggestion: string;
   onChange: (patch: Partial<Inspection['result']>) => void;
 }) {
   const suggested = suggestedOverall(derived);
@@ -568,7 +569,15 @@ function OverallChoice({ derived, result, onChange, error }: {
             : 'Everything checked is OK so far, so we suggest Pass. You decide.'}
       </p>
       <div className="grid grid-cols-2 gap-2.5">{btn('pass')}{btn('fail')}</div>
-      {pick && pick !== suggested && !quick && (
+      {pick === 'fail' && !quick && (
+        <label className="mt-3 block" data-fix-input>
+          <span className="mb-1 block text-[14px] font-semibold text-rose-700">What needs fixing before it is used again?</span>
+          <input className="input" value={result.correctiveAction ?? ''} maxLength={200}
+            onChange={(e) => onChange({ correctiveAction: e.target.value })} placeholder={fixSuggestion} aria-label="What needs fixing" />
+          <span className="mt-1 block text-[12.5px] text-slate-500">Leave empty to use: {fixSuggestion}</span>
+        </label>
+      )}
+      {pick === 'pass' && pick !== suggested && !quick && (
         <input className="input mt-2.5" value={result.overallReason ?? ''} maxLength={200} data-overall-reason
           onChange={(e) => onChange({ overallReason: e.target.value })} aria-label="Reason for the final result"
           placeholder={pick === 'pass' ? 'Why is it fit for use? (optional)' : 'What is wrong? (optional)'} />

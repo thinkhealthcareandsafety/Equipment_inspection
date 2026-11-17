@@ -119,15 +119,20 @@ const TILE: Record<EquipmentType, string> = {
 };
 
 /** The product picture on its tile. `size` in px; `tone` red/amber marks a unit that must not be used / needs a re-test. */
-export function EquipmentArt({ type, size = 44, tone = 'default', className }: { type: EquipmentType; size?: number; tone?: 'default' | 'red' | 'amber'; className?: string }) {
+export function EquipmentArt({ type, size = 44, tone = 'default', className, photo }: { type: EquipmentType; size?: number; tone?: 'default' | 'red' | 'amber'; className?: string; photo?: string | null }) {
   const radius = Math.round(size * 0.26);
   const [failed, setFailed] = useState(false);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const real = !!photo && !photoFailed;
   return (
     <div className={cx('relative shrink-0', className)} style={{ width: size, height: size }}>
       <div className={cx('h-full w-full overflow-hidden shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.06)]',
-        tone === 'red' ? 'bg-[linear-gradient(160deg,#fff1f0,#ffdcd9)]' : tone === 'amber' ? 'bg-[linear-gradient(160deg,#fff8eb,#ffe9c2)]' : TILE[type])}
+        real ? (tone === 'red' ? 'bg-white ring-2 ring-inset ring-rose-300' : 'bg-white') : tone === 'red' ? 'bg-[linear-gradient(160deg,#fff1f0,#ffdcd9)]' : tone === 'amber' ? 'bg-[linear-gradient(160deg,#fff8eb,#ffe9c2)]' : TILE[type])}
         style={{ borderRadius: radius }}>
-        {failed ? (
+        {real ? (
+          <img src={photo!} alt="" width={size} height={size} draggable={false} decoding="async" loading="lazy" data-product-photo
+            onError={() => setPhotoFailed(true)} className="pointer-events-none h-full w-full select-none object-contain p-[6%]" />
+        ) : failed ? (
           <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden="true">
             {type === 'wheelchair' ? <Wheelchair /> : type === 'scoop_stretcher' ? <ScoopStretcher /> : <FoldingStretcher />}
           </svg>

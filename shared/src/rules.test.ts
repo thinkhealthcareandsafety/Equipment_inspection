@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addDays, assetAfterInspection, blocking, dayLabel, daysLeftIn, DEFAULT_TEMPLATES, deriveResult, emptyChecks, emptyFunctionalTest,
   fyLabel, lockMessage, needsInspection, nextDueFrom, pastQuarters, quarterFromKey, quarterLabel, quarterLock, quarterOf,
-  shiftQuarter, suggestedOverall, unitQuarterState, validateInspection, type Asset, type CheckStatus, type Inspection,
+  shiftQuarter, suggestedOverall, correctiveAction, unitQuarterState, validateInspection, type Asset, type CheckStatus, type Inspection,
 } from './index.ts';
 
 const t = DEFAULT_TEMPLATES.wheelchair;
@@ -139,7 +139,7 @@ test('final result: any problem suggests Fail; the inspector decides; only Pass 
   assert.deepEqual(errs(fail), []);
   const a2 = assetAfterInspection(t, blank, fail);
   assert.deepEqual([a2.status, a2.lastResult], ['out_of_service', 'fail']);
-  assert.match(a2.statusReason ?? '', /#3.*Brake slips/);
+  assert.match(a2.statusReason ?? '', /^Fix: Fix the brakes, then re-inspect$/);
 
   // All fine but the inspector fails it: allowed, reason optional.
   const odd = make({});
@@ -151,6 +151,16 @@ test('final result: any problem suggests Fail; the inspector decides; only Pass 
   const old = make({ 4: 'F' }, { 4: 'Grip loose' });
   old.result = { ...old.result, correctiveActionRef: 'CAR-5', retestRequired: true };
   assert.equal(assetAfterInspection(t, blank, old).status, 'retest_required');
+});
+
+test('corrective action: the inspector\'s words, else short plain fixes, else a written corrective action', () => {
+  const insp = make({ 2: 'F', 3: 'F' }, { 2: 'Low tyre pressure', 3: 'Brakes weak' });
+  assert.equal(correctiveAction(t, insp), 'Fill air in the tyres or repair the tyre; Fix the brakes, then re-inspect');
+  insp.result = { ...insp.result, correctiveAction: 'Fill air in the tyre' };
+  assert.equal(correctiveAction(t, insp), 'Fill air in the tyre, then re-inspect');
+  // Words we do not recognise: a "Corrective action:" written in a remark is used.
+  const odd = make({ 6: 'F' }, { 6: 'Odd noise. Corrective action: Replace the motor and retest.' });
+  assert.equal(correctiveAction(t, odd), 'Replace the motor, then re-inspect');
 });
 
 test('quick Not fit for use: no checks needed, only what is wrong; the unit goes out of service', () => {
@@ -166,7 +176,7 @@ test('quick Not fit for use: no checks needed, only what is wrong; the unit goes
   const a = assetAfterInspection(t, blank, q);
   assert.equal(a.status, 'out_of_service');
   assert.equal(a.lastResult, 'fail');
-  assert.match(a.statusReason ?? '', /Back wheel broken/);
+  assert.match(a.statusReason ?? '', /^Fix: Repair or replace the wheel.*then re-inspect$/);
   q.result.overall = 'pass';
   assert.ok(errs().includes('result.overall'));
 });

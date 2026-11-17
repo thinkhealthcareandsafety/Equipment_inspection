@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES, isISODate, isMapsHost, isShortMapsLink, parseMapsCoords, parseMapsPlace, uuid, type Inspection, type SiteContact, type SiteGeo } from '@think/shared';
+import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES, isISODate, isMapsHost, isProductKey, isShortMapsLink, parseMapsCoords, parseMapsPlace, uuid, type Inspection, type SiteContact, type SiteGeo } from '@think/shared';
 import { audit, getDb, type Queryable } from '../db.ts';
 import { codeMatches, isStaff, requireAuth, scope, type AuthUser } from '../lib/auth.ts';
 import { toAsset, toBuilding, toClient, toDocument, toFloor, toInspection, toLocation, toTeam, toVisit } from '../lib/mappers.ts';
@@ -82,7 +82,7 @@ sync.get('/pull', async (req, res) => {
 
 const Op = z.object({
   opId: z.string().min(8),
-  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create', 'building.location', 'inspection.void']),
+  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create', 'building.location', 'inspection.void', 'product.photo']),
   clientAt: z.string().optional(),
   offline: z.boolean().optional(),
   payload: z.any(),
@@ -266,6 +266,22 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
         [p.id, b.client_id, p.buildingId, p.floorId || null, p.locationId || null, p.equipmentType, tag, clip(p.manufacturer, 120) || null, clip(p.model, 120) || null, serial, JSON.stringify(flags)]);
       await audit(q, { user: u, action: 'asset.create', entityType: 'asset', entityId: p.id, clientId: b.client_id, changes: { tag, site: p.buildingId, type: p.equipmentType, note: clip(p.note, 300) }, ...meta });
       return toAsset((await q.query('SELECT * FROM assets WHERE id = $1', [p.id])).rows[0]);
+    }
+
+    case 'product.photo': {
+      // One photo per product (make / model), shown on every unit of it. Staff only.
+      if (u.role === 'client_admin') throw new OpError('forbidden', 'Only Think Health staff can change product photos');
+      const key = String(p.key ?? '');
+      if (!isProductKey(key)) throw new OpError('invalid', 'Unknown product');
+      const mime = String(p.mime ?? 'image/jpeg');
+      if (!/^image\/(jpeg|png|webp)$/.test(mime)) throw new OpError('invalid', 'Use a JPEG, PNG or WebP photo');
+      const data = Buffer.from(String(p.data ?? ''), 'base64');
+      if (!data.length || data.length > 3 * 1024 * 1024) throw new OpError('invalid', 'Photo too large');
+      await q.query(`INSERT INTO product_photos (key, label, mime, data, updated_by, updated_by_name) VALUES ($1,$2,$3,$4,$5,$6)
+        ON CONFLICT (key) DO UPDATE SET label=$2, mime=$3, data=$4, updated_by=$5, updated_by_name=$6, updated_at=now()`,
+        [key, clip(p.label, 80), mime, data, u.id, clip(u.name, 80)]);
+      await audit(q, { user: u, action: 'product.photo', entityType: 'product', entityId: key, changes: { label: p.label, bytes: data.length }, ...meta });
+      return { key };
     }
 
     case 'document.put': {

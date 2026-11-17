@@ -36,6 +36,17 @@ export function createApp() {
     } catch (e) { next(e); }
   });
 
+  // Product photos load in <img> tags (no sign-in header). They show commercial products only, nothing private.
+  app.get('/api/product-photo', async (req, res, next) => {
+    try {
+      const r = (await (await getDb()).query<{ data: Uint8Array; mime: string }>(`SELECT data, mime FROM product_photos WHERE key = $1`, [String(req.query.k ?? '')])).rows[0];
+      if (!r) return res.status(404).end();
+      res.setHeader('Content-Type', r.mime);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); // the URL carries the version
+      res.end(Buffer.from(r.data));
+    } catch (e) { next(e); }
+  });
+
   app.use('/api/sync', sync);
   app.use('/api', api);
 

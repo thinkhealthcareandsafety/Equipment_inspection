@@ -101,8 +101,8 @@ export function EquipmentIcon({ type, className = 'h-5 w-5' }: { type: Equipment
 }
 
 /** The product's picture on a soft tile (see EquipmentArt). Red/amber flag a problem. */
-export function EquipmentAvatar({ type, tone = 'default', size = 44 }: { type: EquipmentType; tone?: 'default' | 'red' | 'amber'; size?: number }) {
-  return <EquipmentArt type={type} tone={tone} size={size} />;
+export function EquipmentAvatar({ type, tone = 'default', size = 44, photo }: { type: EquipmentType; tone?: 'default' | 'red' | 'amber'; size?: number; photo?: string | null }) {
+  return <EquipmentArt type={type} tone={tone} size={size} photo={photo} />;
 }
 
 export function PageHeader({ title, subtitle, back, actions, eyebrow }: { title: ReactNode; subtitle?: ReactNode; back?: string | true; actions?: ReactNode; eyebrow?: ReactNode }) {

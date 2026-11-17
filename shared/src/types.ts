@@ -224,6 +224,8 @@ export interface InspectionResult {
    * the defect is obvious). overall is 'fail' and overallReason says what is wrong.
    */
   quickFail?: boolean;
+  /** On a Fail: what has to be fixed before the unit is re-inspected (e.g. "Fill air in the tyres"). */
+  correctiveAction?: string;
 }
 
 /** Header fields — keys mirror the paper form rows, in order. */

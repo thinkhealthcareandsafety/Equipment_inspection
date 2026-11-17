@@ -11,6 +11,7 @@ import { Bar, Card, Chip, cx, Empty, PageHeader, SearchField } from '../componen
 import { Skeleton } from './Dashboard.tsx';
 import { recentSites, textMatches } from '../lib/search.ts';
 
+const shortDay = (iso: string) => `${Number(iso.slice(8, 10))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(iso.slice(5, 7)) - 1]}`;
 const SitesMap = lazy(() => import('../components/SitesMap.tsx'));
 
 /** Sites as grouped lists, one group per city, like Settings. */
@@ -38,11 +39,30 @@ export function Sites() {
   const cities = [...new Set(data.buildings.map((b) => b.city))].sort();
   const recent = recentSites().map((id) => report.groups.find((g) => g.key === id)).filter(Boolean) as typeof report.groups;
   const byCity = new Map<string, typeof report.groups>();
+  // The days each site was inspected this quarter (signed inspections), oldest first.
+  const thisQ = quarterOf();
+  const datesBy = new Map<string, string[]>();
+  for (const i of data.inspections) {
+    const d = i.header.inspectionDate;
+    if (i.status !== 'finalized' || !d || d < thisQ.from || d > thisQ.to) continue;
+    const list = datesBy.get(i.buildingId) ?? [];
+    if (!list.includes(d)) list.push(d);
+    datesBy.set(i.buildingId, list);
+  }
+  for (const l of datesBy.values()) l.sort();
   for (const g of report.groups) {
     if (city && g.sub !== city) continue;
     if (q && !textMatches(q, g.label, g.sub)) continue;
     byCity.set(g.sub, [...(byCity.get(g.sub) ?? []), g]);
   }
+  // Sites with units still to inspect first (A to Z), then finished sites by the day they were inspected, oldest first.
+  const lastDay = (key: string) => datesBy.get(key)?.at(-1) ?? '';
+  for (const list of byCity.values()) list.sort((a, b) => {
+    const la = a.assets - a.inDate, lb = b.assets - b.inDate;
+    if (!la !== !lb) return la ? -1 : 1;
+    if (la) return a.label.localeCompare(b.label);
+    return lastDay(a.key).localeCompare(lastDay(b.key)) || a.label.localeCompare(b.label);
+  });
 
   return (
     <div className="mx-auto max-w-[1400px]">
@@ -86,7 +106,7 @@ export function Sites() {
         <section className="mb-7">
           <div className="caption flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />Recently opened</div>
           <Card className="divide-y overflow-hidden">
-            {recent.map((g) => <SiteRow key={g.key} g={g} showCity km={kmTo(g.key)} visit={nextVisit(data.visits, g.key)} onPlan={() => setPlan(g.key)} />)}
+            {recent.map((g) => <SiteRow key={g.key} g={g} showCity km={kmTo(g.key)} dates={datesBy.get(g.key)} visit={nextVisit(data.visits, g.key)} onPlan={() => setPlan(g.key)} />)}
           </Card>
         </section>
       )}
@@ -96,7 +116,7 @@ export function Sites() {
           <div className="caption">Nearest first</div>
           <Card className="divide-y overflow-hidden">
             {[...byCity.values()].flat().sort((a, b) => (kmTo(a.key) ?? 1e9) - (kmTo(b.key) ?? 1e9))
-              .map((g) => <SiteRow key={g.key} g={g} showCity km={kmTo(g.key)} visit={nextVisit(data.visits, g.key)} onPlan={() => setPlan(g.key)} />)}
+              .map((g) => <SiteRow key={g.key} g={g} showCity km={kmTo(g.key)} dates={datesBy.get(g.key)} visit={nextVisit(data.visits, g.key)} onPlan={() => setPlan(g.key)} />)}
           </Card>
         </section>
       )}
@@ -105,7 +125,7 @@ export function Sites() {
           <section key={c}>
             <div className="caption">{c} · {groups.reduce((s, g) => s + g.assets, 0)} assets</div>
             <Card className="divide-y overflow-hidden">
-              {groups.map((g) => <SiteRow key={g.key} g={g} km={kmTo(g.key)} visit={nextVisit(data.visits, g.key)} onPlan={() => setPlan(g.key)} />)}
+              {groups.map((g) => <SiteRow key={g.key} g={g} km={kmTo(g.key)} dates={datesBy.get(g.key)} visit={nextVisit(data.visits, g.key)} onPlan={() => setPlan(g.key)} />)}
             </Card>
           </section>
         ))}
@@ -122,7 +142,7 @@ export function Sites() {
 type Group = NonNullable<ReturnType<typeof buildReport>>['groups'][number];
 
 /** One site: progress on the left; on the right, the planned visit or a Plan button. */
-export function SiteRow({ g, showCity, visit, onPlan, km }: { g: Group; showCity?: boolean; visit?: Visit; onPlan: () => void; km?: number | null }) {
+export function SiteRow({ g, showCity, visit, onPlan, km, dates }: { g: Group; showCity?: boolean; visit?: Visit; onPlan: () => void; km?: number | null; dates?: string[] }) {
   const left = g.assets - g.inDate;
   return (
     <div className="flex items-center" data-site={g.label}>
@@ -132,7 +152,8 @@ export function SiteRow({ g, showCity, visit, onPlan, km }: { g: Group; showCity
             {km != null && <span className="ml-2 align-[1px] text-[13px] font-medium text-slate-400 tabular" data-km>{fmtKm(km)}</span>}</div>
           <div className="mt-1 flex items-center gap-2 text-[14px] text-slate-500">
             <span className="w-14 shrink-0 sm:w-16"><Bar value={g.compliance} tone="brand" /></span>
-            <span className={cx('truncate tabular', left === 0 && 'font-medium text-emerald-600')}>{left === 0 ? 'All done' : `${left} of ${g.assets} to inspect`}</span>
+            <span className={cx('truncate tabular', left === 0 && 'font-medium text-emerald-600')}>{left === 0 ? 'All done' : `${left} of ${g.assets} to inspect`}
+              {dates?.length ? <span className="font-normal text-slate-500" data-dates> · Inspected {dates.map((d) => shortDay(d)).join(', ')}</span> : null}</span>
           </div>
         </div>
         {g.outOfService > 0 && <span className="shrink-0 rounded-full bg-rose-500/[.12] px-2.5 py-1 text-[12px] font-semibold text-rose-600">{g.outOfService}<span className="hidden sm:inline"> do not use</span></span>}

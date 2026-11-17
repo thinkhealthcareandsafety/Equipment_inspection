@@ -185,6 +185,11 @@ ALTER TABLE floors ADD COLUMN IF NOT EXISTS block text;
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS placement text;
 ALTER TABLE visits ADD COLUMN IF NOT EXISTS visit_time text NOT NULL DEFAULT '';
 
+CREATE TABLE IF NOT EXISTS product_photos (
+  key text PRIMARY KEY, label text NOT NULL DEFAULT '', mime text NOT NULL, data bytea NOT NULL,
+  updated_by uuid, updated_by_name text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS documents (
   id uuid PRIMARY KEY, client_id uuid NOT NULL, building_id uuid NOT NULL REFERENCES buildings(id),
   kind text NOT NULL DEFAULT 'purchase_order', number text NOT NULL DEFAULT '', doc_date text, note text NOT NULL DEFAULT '',
@@ -209,6 +214,47 @@ async function migrate(d: Db) {
   await retireGenericStretcher(d);
   await clearTrialInspections(d);
   await passFailOnly(d);
+  await fixActions(d);
+}
+
+/**
+ * Red units say what to fix (17 Nov 2026, Sumit): "Fix: Fill air in the tyres…; Fix the brakes, then re-inspect".
+ * Once, in production (or FIX_ACTIONS=1 locally), every out-of-service unit with a signed inspection gets that text as
+ * its status reason. The old reasons are kept in app_flags('fix_actions_2026_11').backup; REVERT_FIX_ACTIONS=1 puts them back.
+ */
+const FXA = 'fix_actions_2026_11';
+export async function fixActions(d: Db, force = false) {
+  if (process.env.REVERT_FIX_ACTIONS === '1') {
+    return d.tx(async (q) => {
+      const row = (await q.query<{ value: any }>(`SELECT value FROM app_flags WHERE key = $1 FOR UPDATE`, [FXA])).rows[0];
+      if (!row?.value?.backup || row.value.reverted) return null;
+      for (const a of row.value.backup as { id: string; status_reason: string | null }[])
+        await q.query(`UPDATE assets SET status_reason = $2, updated_at = now(), seq = nextval('change_seq') WHERE id = $1`, [a.id, a.status_reason]);
+      await q.query(`UPDATE app_flags SET value = value || '{"reverted": true}'::jsonb WHERE key = $1`, [FXA]);
+      return { reverted: true };
+    });
+  }
+  if (!force && process.env.VERCEL_ENV !== 'production' && process.env.FIX_ACTIONS !== '1') return null;
+  const { DEFAULT_TEMPLATES, correctiveAction } = await import('@think/shared');
+  return d.tx(async (q) => {
+    const claimed = await q.query(`INSERT INTO app_flags (key, value) VALUES ($1, '{}') ON CONFLICT (key) DO NOTHING RETURNING key`, [FXA]);
+    if (!claimed.rows.length) return null;
+    const rows = (await q.query<Record<string, any>>(
+      `SELECT a.id, a.status_reason, i.template_id, i.doc FROM assets a JOIN inspections i ON i.id = a.last_inspection_id
+       WHERE a.status = 'out_of_service' AND i.status IN ('finalized', 'submitted')`)).rows;
+    const backup: { id: string; status_reason: string | null }[] = [];
+    for (const r of rows) {
+      const t = (DEFAULT_TEMPLATES as Record<string, any>)[r.template_id];
+      if (!t) continue;
+      const reason = `Fix: ${correctiveAction(t, { checks: r.doc.checks ?? [], result: r.doc.result ?? {} })}`;
+      await q.query(`UPDATE assets SET status_reason = $2, updated_at = now(), seq = nextval('change_seq') WHERE id = $1`, [r.id, reason]);
+      backup.push({ id: r.id, status_reason: r.status_reason });
+    }
+    await q.query(`UPDATE app_flags SET value = $2 WHERE key = $1`, [FXA, JSON.stringify({ units: backup.length, backup })]);
+    await audit(q, { action: 'data.fix_actions', entityType: 'system', changes: { units: backup.length, backup } });
+    console.log(`[fix actions] ${backup.length} unit(s)`);
+    return { units: backup.length };
+  });
 }
 
 /**
