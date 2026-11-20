@@ -156,10 +156,18 @@ export function BuildingPage() {
           <div className="mt-3 grid grid-cols-3 gap-2">
             {contact?.phone
               ? <a href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`} className="flex flex-col items-center gap-1 rounded-[14px] bg-emerald-500/[.08] px-1 py-2.5 text-center active:scale-[.98]"><Phone className="h-5 w-5 text-emerald-600" /><span className="w-full truncate px-1 text-[13px] font-semibold text-slate-800">Call {contact.name.split(' ')[0]}</span></a>
-              : <button type="button" onClick={() => setContacts({ startNew: true })} className="flex flex-col items-center gap-1 rounded-[14px] bg-black/[.04] px-1 py-2.5 active:scale-[.98]"><Phone className="h-5 w-5 text-slate-500" /><span className="text-[13px] font-semibold text-slate-600">Add contact</span></button>}
+              : <button type="button" onClick={() => setContacts({ startNew: true })} className="flex flex-col items-center gap-1 rounded-[14px] bg-black/[.04] px-1 py-2.5 active:scale-[.98]"><Phone className="h-5 w-5 text-slate-500" /><span className="text-[13px] font-semibold text-slate-600">Add SPOC</span></button>}
             <button type="button" onClick={() => setPo({ startNew: !latestPo })} className="flex flex-col items-center gap-1 rounded-[14px] bg-black/[.04] px-1 py-2.5 active:scale-[.98]"><FileText className="h-5 w-5 text-slate-500" /><span className="w-full truncate px-1 text-[13px] font-semibold text-slate-700">{latestPo ? `PO ${latestPo.number.split('-')[0]}` : 'Add PO'}</span></button>
             <button type="button" onClick={() => setPlanOpen(true)} className="flex flex-col items-center gap-1 rounded-[14px] bg-black/[.04] px-1 py-2.5 active:scale-[.98]"><CalendarPlus className="h-5 w-5 text-slate-500" /><span className="w-full truncate px-1 text-[13px] font-semibold text-slate-700">{visit ? dayLabel(visit.date) : 'Plan visit'}</span></button>
           </div>
+          {(building.contacts?.length ?? 0) > 0 && (
+            <button type="button" onClick={() => setContacts({ startNew: false })} data-spoc-row
+              className="mt-2.5 flex w-full items-center gap-2 rounded-[12px] bg-black/[.03] px-3 py-2 text-left text-[14px] active:bg-black/[.06]">
+              <span className="shrink-0 font-semibold text-slate-500">SPOC</span>
+              <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{building.contacts!.map((c) => c.name).join(' · ')}</span>
+              <span className="shrink-0 font-semibold text-brand-700">Add / edit</span>
+            </button>
+          )}
         </div>
         <SiteLocation building={building} canEdit={can.manageSites(user.role)} />
       </Card>
@@ -174,7 +182,7 @@ export function BuildingPage() {
           <div className="mt-2 text-[13px] text-slate-500">{kp.todo === 0 ? `Every unit is done for ${quarterName(quarter)}` : `${kp.todo} to inspect · ${daysLeftIn(quarter)} days left`}</div>
         </div>
         <div className="bg-white p-4 sm:p-5">
-          <div className="mb-2.5 text-[13px] font-semibold text-slate-500">Site contact</div>
+          <div className="mb-2.5 text-[13px] font-semibold text-slate-500">SPOC</div>
           <ContactLine building={building} onManage={(startNew) => setContacts({ startNew })} />
         </div>
         <div className="bg-white p-4 sm:p-5">

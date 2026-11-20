@@ -241,11 +241,11 @@ export function ContactsSheet({ open, onClose, building, startNew }: { open: boo
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title={edit ? (list.some((c) => c.id === edit.id) ? 'Edit contact' : 'Add site contact') : 'Site contacts'}
+    <Sheet open={open} onClose={onClose} title={edit ? (list.some((c) => c.id === edit.id) ? 'Edit SPOC' : 'Add SPOC') : 'Site SPOCs'}
       footer={edit ? <>
         {list.length > 0 && !startNew && <Button variant="ghost" onClick={() => setEdit(null)}>Back</Button>}
         <Button variant="primary" className="flex-1" disabled={!edit.name.trim() || !phoneOk || busy} onClick={save}>Save contact</Button>
-      </> : <Button variant="primary" className="flex-1" icon={<Plus className="h-5 w-5" />} onClick={() => setEdit(blank())}>Add another person</Button>}>
+      </> : <Button variant="primary" className="flex-1" icon={<Plus className="h-5 w-5" />} onClick={() => setEdit(blank())}>Add another SPOC</Button>}>
       <div className="-mt-1 mb-4 text-[15px] text-slate-500">{building.name} · {building.city}</div>
       {edit ? (
         <div className="space-y-4">
@@ -288,7 +288,7 @@ export function ContactLine({ building, onManage }: { building: Building; onMana
       <button type="button" onClick={() => onManage(true)} className="flex w-full items-center gap-3 rounded-[14px] text-left transition active:opacity-70">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-dashed border-slate-300 text-slate-400"><UserRound className="h-5 w-5" /></span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[16px] font-semibold text-brand-700">Add site contact</span>
+          <span className="block text-[16px] font-semibold text-brand-700">Add SPOC</span>
           <span className="block text-[14px] text-slate-500">Who to call when you arrive</span>
         </span>
       </button>
