@@ -26,6 +26,13 @@ export function productPhotoFor(a: Pick<Asset, 'equipmentType' | 'manufacturer' 
   return null;
 }
 
+/** The photo URL saved under one product key, if any (for the PDF report). */
+export async function productPhotoUrlByKey(key: string): Promise<string | null> {
+  await refreshProductPhotos();
+  const e = list.find((x) => x.key === key);
+  return e ? urlOf(e) : null;
+}
+
 let asked = false;
 export function useProductPhotos(): Entry[] {
   const [l, setL] = useState(list);

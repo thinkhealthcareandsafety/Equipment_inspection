@@ -4,6 +4,7 @@
  * (new unit, new tyre, belts…). Pure data here; the PDF is drawn on the device (client/src/lib/siteReportPdf.ts).
  */
 import { deriveResult } from './rules.ts';
+import { productKeys, productLabel } from './products.ts';
 
 const n_belts = (n: number) => (n > 1 ? ` (${n} belts)` : '');
 import { blockLabel } from './floors.ts';
@@ -26,6 +27,8 @@ export function repairNeeds(t: ChecklistTemplate, insp: Pick<Inspection, 'checks
   const words = [...failed.map((c) => c.remark.replace(/not fit for use\.?/i, '')), insp.result.overallReason ?? '', insp.result.correctiveAction ?? ''].join(' | ').toLowerCase();
   const has = (re: RegExp) => re.test(words);
   const stretcher = type !== 'wheelchair';
+  // Half or more of the checks failed: not worth repairing.
+  if (failed.length >= 5) return { needs: ['new_unit'], belts: 0 };
   if (has(/replace(ment)? (of )?(the )?(whole |entire )?(unit|wheelchair|stretcher|chair)|needs? (a )?new (unit|wheelchair|stretcher)|beyond repair|very old|verge to break|old and|condemn|scrap|not repairable|(broken|cracked|bent) frame|frame (is )?(broken|cracked|bent)/)
     || (stretcher && has(/\block(s)? (is |are )?(not working|broken|damaged|faulty)|(broken|damaged|faulty) lock\b/))) return { needs: ['new_unit'], belts: 0 };
   const needs = new Set<Need>();
@@ -58,7 +61,16 @@ export function repairNeeds(t: ChecklistTemplate, insp: Pick<Inspection, 'checks
 export interface SiteReportRow {
   tag: string; type: EquipmentType; building: string; floor: string; reason: string; action: string; needs: Need[]; belts: number;
   airFilled: boolean;
+  /** "Building 1 · 12th Floor", or "Location not recorded". */
+  location: string;
+  /** Each failed check in plain words: the part, and what the inspector wrote (shown once when it repeats). */
+  checks: { part: string; remark: string }[];
+  /** "Vissco Superio" etc., and the keys to find its photo (see products.ts). */
+  product: string; photoKeys: string[];
 }
+
+/** One line of the action plan: what to do, on how many units of which type. */
+export interface ActionLine { need: Need; label: string; units: number; byType: Partial<Record<EquipmentType, number>>; belts: number }
 export interface SiteReport {
   site: string; city: string; address: string; client: string;
   dates: string[]; doneBy: string[]; generatedOn: string;
@@ -67,6 +79,23 @@ export interface SiteReport {
     needs: Partial<Record<Need, number>>; belts: number }[];
   failedRows: SiteReportRow[];
   airFilled: number;
+  /** Everything to do across the site, biggest first ("Needs new unit" always first). */
+  actionPlan: ActionLine[];
+}
+
+/** The part of the unit a check is about, in two or three words. */
+export function partName(label: string): string {
+  const l = label.toLowerCase();
+  const map: [RegExp, string][] = [
+    [/wheel locks?|brake/, 'Brakes / wheel locks'], [/tyre|castor|rear wheels|wheels?\b/, 'Wheels & tyres'],
+    [/restraint|strap|belt|harness/, 'Belts / restraints'], [/armrest|footrest|leg support/, 'Armrests & footrests'],
+    [/fabric|cushion|seat|backrest|canvas|bed/, 'Seat & fabric'], [/fold|unfold|hinge|pivot/, 'Folding & hinges'],
+    [/head and foot|joining/, 'Joining mechanism'], [/length/, 'Length adjustment'],
+    [/lock|pin|catch|latch|release|spreader|brace/, 'Locks & pins'], [/stabil|manoeuvr/, 'Stability'],
+    [/frame|cross-brac|pole|side rail/, 'Frame'], [/handle|grip/, 'Handles'], [/functional test|movement|braking during/, 'Function test'],
+    [/label|marking|id/, 'Labels'], [/clean/, 'Cleanliness'],
+  ];
+  return map.find(([re]) => re.test(l))?.[1] ?? label.split(/[,:(]/)[0].trim();
 }
 
 const isVissco = (a: Pick<Asset, 'manufacturer' | 'model'>) => /vissco/i.test(a.manufacturer ?? '') || /superio|imperio/i.test(a.model ?? '');
@@ -115,15 +144,32 @@ export function buildSiteReport(o: {
     const reason = (remarks.length ? remarks.join('; ') : insp.result.overallReason?.trim()
       || failed.map((c) => t?.checks.find((i) => i.no === c.no)?.label ?? `Check ${c.no}`).join('; ')) || 'Marked not fit for use';
     const f = a.floorId ? floorById.get(a.floorId) : undefined;
+    const seen = new Set<string>();
+    const checks = failed.map((c) => {
+      const label = t?.checks.find((i) => i.no === c.no)?.label ?? `Check ${c.no}`;
+      let remark = c.remark.replace(/not fit for use\.?\s*corrective action:.*$/i, '').replace(/not fit for use\.?/i, '').trim();
+      if (seen.has(remark.toLowerCase())) remark = ''; else if (remark) seen.add(remark.toLowerCase());
+      return { part: partName(label), remark };
+    }).filter((c, i, all) => c.remark || all.findIndex((x) => x.part === c.part) === i);
+    if (!checks.length) checks.push({ part: 'Overall', remark: insp.result.overallReason?.trim() || 'Marked not fit for use' });
     const own = insp.result.correctiveAction?.trim();
     const action = needs.includes('new_unit') ? 'Needs new unit (replace)'
       : `${vissco ? 'Air filled to optimum range. ' : ''}${own || needs.map((n, i) => (i ? NEED_LABELS[n].toLowerCase() : NEED_LABELS[n])).join('; ')}${n_belts(belts)}. Re-inspect after repair.`;
     rows.push({ tag: a.assetTag, type: a.equipmentType, building: f?.block ? blockLabel(f.block) : '—', floor: f?.name ?? '—',
+      location: f ? [f.block ? blockLabel(f.block) : '', f.name].filter(Boolean).join(' · ') : 'Location not recorded',
+      checks, product: productLabel(a), photoKeys: productKeys(a),
       reason: reason.length > 160 ? `${reason.slice(0, 157)}…` : reason,
       action,
       needs, belts, airFilled: vissco });
   }
   rows.sort((x, y) => x.type.localeCompare(y.type) || x.tag.localeCompare(y.tag, undefined, { numeric: true }));
+  const plan = new Map<Need, ActionLine>();
+  for (const r of rows) for (const n of r.needs) {
+    const line = plan.get(n) ?? { need: n, label: NEED_LABELS[n], units: 0, byType: {}, belts: 0 };
+    line.units++; line.byType[r.type] = (line.byType[r.type] ?? 0) + 1; if (n === 'belts') line.belts += Math.max(1, r.belts);
+    plan.set(n, line);
+  }
+  const actionPlan = [...plan.values()].sort((x, y) => Number(y.need === 'new_unit') - Number(x.need === 'new_unit') || y.units - x.units);
   const inspected = byType.reduce((n, r) => n + r.inspected, 0);
   const passed = byType.reduce((n, r) => n + r.passed, 0);
   const dates = [...new Set([...latest.values()].map((i) => i.header.inspectionDate!))].sort();
@@ -132,6 +178,6 @@ export function buildSiteReport(o: {
     site: o.building.name, city: o.building.city, address: o.building.address ?? '', client: o.client?.name ?? '',
     dates, doneBy: o.doneBy?.length ? o.doneBy : techs, generatedOn: o.today,
     total: units.length, inspected, passed, failed: inspected - passed, notInspected: units.length - inspected,
-    byType: byType.filter((r) => r.total > 0), failedRows: rows, airFilled,
+    byType: byType.filter((r) => r.total > 0), failedRows: rows, airFilled, actionPlan,
   };
 }
