@@ -9,3 +9,4 @@ export * from './geo.ts';
 export * from './people.ts';
 export * from './floors.ts';
 export * from './products.ts';
+export * from './siteReport.ts';

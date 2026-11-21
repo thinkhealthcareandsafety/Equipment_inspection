@@ -1,0 +1,137 @@
+/**
+ * The per-site Equipment Inspection Report (Sumit, 21 Nov 2026): what was inspected at a site this quarter, how many
+ * passed / failed per product, every failed unit with the reason and the action, and a summary of what is needed
+ * (new unit, new tyre, belts…). Pure data here; the PDF is drawn on the device (client/src/lib/siteReportPdf.ts).
+ */
+import { deriveResult } from './rules.ts';
+
+const n_belts = (n: number) => (n > 1 ? ` (${n} belts)` : '');
+import { blockLabel } from './floors.ts';
+import type { ChecklistTemplate } from './templates.ts';
+import { EQUIPMENT_LABELS, type Asset, type Building, type EquipmentType, type Floor, type Inspection } from './types.ts';
+
+/** What a failed unit needs. One unit can need several parts; "new unit" replaces everything else. */
+export type Need = 'new_unit' | 'tyre' | 'air' | 'brakes' | 'belts' | 'rests' | 'anti_tipper' | 'bearing' | 'locks' | 'grease' | 'repair';
+export const NEED_LABELS: Record<Need, string> = {
+  new_unit: 'Needs new unit', tyre: 'Replace tyre', air: 'Fill air in tyres', brakes: 'Service brakes', belts: 'Fit new belts',
+  rests: 'Replace armrests / footrests', anti_tipper: 'Fit anti-tipper wheel', bearing: 'Repair wheel bearing / axle',
+  locks: 'Repair locks / hinges', grease: 'Oil and grease', repair: 'Repair',
+};
+
+const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+
+/** Reads what a failed inspection needs from the inspector's words (and the check names when the words say nothing). */
+export function repairNeeds(t: ChecklistTemplate, insp: Pick<Inspection, 'checks' | 'result'>, type: EquipmentType): { needs: Need[]; belts: number } {
+  const failed = insp.checks.filter((c) => c.status === 'F');
+  const words = [...failed.map((c) => c.remark.replace(/not fit for use\.?/i, '')), insp.result.overallReason ?? '', insp.result.correctiveAction ?? ''].join(' | ').toLowerCase();
+  const has = (re: RegExp) => re.test(words);
+  const stretcher = type !== 'wheelchair';
+  if (has(/replace(ment)? (of )?(the )?(whole |entire )?(unit|wheelchair|stretcher|chair)|needs? (a )?new (unit|wheelchair|stretcher)|beyond repair|very old|verge to break|old and|condemn|scrap|not repairable|(broken|cracked|bent) frame|frame (is )?(broken|cracked|bent)/)
+    || (stretcher && has(/\block(s)? (is |are )?(not working|broken|damaged|faulty)|(broken|damaged|faulty) lock\b/))) return { needs: ['new_unit'], belts: 0 };
+  const needs = new Set<Need>();
+  let belts = 0;
+  if (has(/punctur|burst|no air|tyre (is )?(unfit|damaged|worn|torn)|incorrect tyre|replace(d)? (the )?tyre/)) needs.add('tyre');
+  else if (has(/low (tyre )?pressure|tyre pressure|calibrat|air/)) needs.add('air');
+  if (has(/brake|braking|unable to stop|stop/)) needs.add('brakes');
+  if (has(/belt|strap|restraint|harness/)) {
+    needs.add('belts');
+    const m = words.match(/(\d+|one|two|three|four|five|six) (straps?|belts?) (is |are )?missing/);
+    belts = m ? Number(m[1]) || WORDS[m[1]] || 1 : 1;
+  }
+  if (has(/footrest|armrest|leg support/)) needs.add('rests');
+  if (has(/anti-?tipper/)) needs.add('anti_tipper');
+  if (has(/bearing|axle/)) needs.add('bearing');
+  if (has(/hinge|pin|latch|catch|lock/) && !needs.has('brakes')) needs.add('locks');
+  if (has(/grease|greasing|oil|lubric/)) needs.add('grease');
+  if (!needs.size) {
+    // Nothing recognised in the words: fall back to the names of the failed checks.
+    const names = failed.map((c) => t.checks.find((i) => i.no === c.no)?.label ?? '').join(' | ').toLowerCase();
+    if (/tyre|wheel(?! lock)|castor/.test(names)) needs.add('tyre');
+    if (/brake|wheel lock|braking/.test(names)) needs.add('brakes');
+    if (/restraint|strap|belt/.test(names)) { needs.add('belts'); belts = 1; }
+    if (/hinge|latch|lock|pin|catch/.test(names) && !needs.has('brakes')) needs.add('locks');
+    if (!needs.size) needs.add('repair');
+  }
+  return { needs: [...needs], belts };
+}
+
+export interface SiteReportRow {
+  tag: string; type: EquipmentType; building: string; floor: string; reason: string; action: string; needs: Need[]; belts: number;
+  airFilled: boolean;
+}
+export interface SiteReport {
+  site: string; city: string; address: string; client: string;
+  dates: string[]; doneBy: string[]; generatedOn: string;
+  total: number; inspected: number; passed: number; failed: number; notInspected: number;
+  byType: { type: EquipmentType; label: string; total: number; inspected: number; passed: number; failed: number;
+    needs: Partial<Record<Need, number>>; belts: number }[];
+  failedRows: SiteReportRow[];
+  airFilled: number;
+}
+
+const isVissco = (a: Pick<Asset, 'manufacturer' | 'model'>) => /vissco/i.test(a.manufacturer ?? '') || /superio|imperio/i.test(a.model ?? '');
+
+/** Collects one site's report from its units and their signed inspections in the period. */
+export function buildSiteReport(o: {
+  building: Building; client?: { name: string } | null; floors: Floor[]; assets: Asset[]; inspections: Inspection[];
+  templates: Record<string, ChecklistTemplate>; from: string; to: string; doneBy?: string[]; today: string;
+}): SiteReport {
+  const units = o.assets.filter((a) => a.buildingId === o.building.id && a.status !== 'removed');
+  const floorById = new Map(o.floors.map((f) => [f.id, f]));
+  // The latest signed inspection of each unit in the period.
+  const latest = new Map<string, Inspection>();
+  for (const i of o.inspections) {
+    const d = i.header.inspectionDate;
+    if (i.buildingId !== o.building.id || i.status !== 'finalized' || !d || d < o.from || d > o.to) continue;
+    const had = latest.get(i.assetId);
+    if (!had || (had.header.inspectionDate ?? '') < d || ((had.header.inspectionDate ?? '') === d && had.updatedAt < i.updatedAt)) latest.set(i.assetId, i);
+  }
+  const types: EquipmentType[] = ['wheelchair', 'scoop_stretcher', 'folding_stretcher'];
+  const byType = types.map((type) => ({ type, label: EQUIPMENT_LABELS[type], total: 0, inspected: 0, passed: 0, failed: 0, needs: {} as Partial<Record<Need, number>>, belts: 0 }));
+  const rows: SiteReportRow[] = [];
+  let airFilled = 0;
+  for (const a of units) {
+    const row = byType.find((r) => r.type === a.equipmentType);
+    if (!row) continue;
+    row.total++;
+    const insp = latest.get(a.id);
+    if (!insp) continue;
+    row.inspected++;
+    const t = o.templates[insp.templateId] ?? o.templates[a.equipmentType];
+    const d = t ? deriveResult(t, insp.checks, insp.functionalTest) : null;
+    const fail = insp.result.overall ? insp.result.overall === 'fail' : !!d?.outOfService;
+    const vissco = a.equipmentType === 'wheelchair' && isVissco(a);
+    if (vissco) airFilled++;
+    if (!fail) { row.passed++; continue; }
+    row.failed++;
+    const got = t ? repairNeeds(t, insp, a.equipmentType) : { needs: ['repair' as Need], belts: 0 };
+    const needs = vissco ? got.needs.filter((n) => n !== 'air') : got.needs;
+    const belts = got.belts;
+    if (!needs.length) needs.push('repair');
+    for (const n of needs) row.needs[n] = (row.needs[n] ?? 0) + 1;
+    row.belts += belts;
+    const failed = insp.checks.filter((c) => c.status === 'F');
+    const remarks = [...new Set(failed.map((c) => c.remark.replace(/not fit for use\.?\s*corrective action:.*$/i, '').replace(/not fit for use\.?/i, '').trim()).filter(Boolean))];
+    const reason = (remarks.length ? remarks.join('; ') : insp.result.overallReason?.trim()
+      || failed.map((c) => t?.checks.find((i) => i.no === c.no)?.label ?? `Check ${c.no}`).join('; ')) || 'Marked not fit for use';
+    const f = a.floorId ? floorById.get(a.floorId) : undefined;
+    const own = insp.result.correctiveAction?.trim();
+    const action = needs.includes('new_unit') ? 'Needs new unit (replace)'
+      : `${vissco ? 'Air filled to optimum range. ' : ''}${own || needs.map((n, i) => (i ? NEED_LABELS[n].toLowerCase() : NEED_LABELS[n])).join('; ')}${n_belts(belts)}. Re-inspect after repair.`;
+    rows.push({ tag: a.assetTag, type: a.equipmentType, building: f?.block ? blockLabel(f.block) : '—', floor: f?.name ?? '—',
+      reason: reason.length > 160 ? `${reason.slice(0, 157)}…` : reason,
+      action,
+      needs, belts, airFilled: vissco });
+  }
+  rows.sort((x, y) => x.type.localeCompare(y.type) || x.tag.localeCompare(y.tag, undefined, { numeric: true }));
+  const inspected = byType.reduce((n, r) => n + r.inspected, 0);
+  const passed = byType.reduce((n, r) => n + r.passed, 0);
+  const dates = [...new Set([...latest.values()].map((i) => i.header.inspectionDate!))].sort();
+  const techs = [...new Set([...latest.values()].map((i) => i.header.technician?.trim()).filter(Boolean) as string[])];
+  return {
+    site: o.building.name, city: o.building.city, address: o.building.address ?? '', client: o.client?.name ?? '',
+    dates, doneBy: o.doneBy?.length ? o.doneBy : techs, generatedOn: o.today,
+    total: units.length, inspected, passed, failed: inspected - passed, notInspected: units.length - inspected,
+    byType: byType.filter((r) => r.total > 0), failedRows: rows, airFilled,
+  };
+}

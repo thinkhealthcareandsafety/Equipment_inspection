@@ -13,6 +13,7 @@ import { Select } from '../components/Pickers.tsx';
 import { ContactLine, ContactsSheet, DateTile, nextVisit, ScheduleSheet } from '../components/Plan.tsx';
 import { SiteLocation } from '../components/SiteMap.tsx';
 import { productPhotoFor, useProductPhotos } from '../lib/products.ts';
+import { downloadSiteReport } from '../lib/siteReportDownload.ts';
 import { PoCell, PurchaseOrderSheet } from '../components/Documents.tsx';
 import { Skeleton } from './Dashboard.tsx';
 import { rememberSite, textMatches } from '../lib/search.ts';
@@ -32,6 +33,7 @@ export function BuildingPage() {
   const [params, setParams] = useSearchParams();
   const user = useUser();
   const products = useProductPhotos();
+  const report = async () => { try { await downloadSiteReport(building!); } catch (e) { toast((e as Error).message, 'err'); } };
   const nav = useNavigate();
   const toast = useToast();
   const dialogs = useDialogs();
@@ -130,7 +132,7 @@ export function BuildingPage() {
               <span className="absolute right-0 top-12 z-40 flex w-56 flex-col overflow-hidden rounded-[16px] bg-white p-1.5 text-[16px] font-medium tracking-normal shadow-lift ring-1 ring-black/5">
                 {staff && <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); setAddUnit(true); }}><Plus className="h-5 w-5 text-brand-600" />Add unit</button>}
                 {staff && <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); setBuildingsOpen(true); }}><Building2 className="h-5 w-5 text-slate-500" />Buildings</button>}
-                <Link to={`/reports?city=${encodeURIComponent(building.city)}&buildingId=${building.id}`} className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 hover:bg-black/[.04]"><FileText className="h-5 w-5 text-slate-500" />Site report</Link>
+                <button type="button" data-site-report className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); void report(); }}><FileText className="h-5 w-5 text-slate-500" />Inspection report (PDF)</button>
               </span>
             </>}
           </span>
@@ -142,7 +144,7 @@ export function BuildingPage() {
         actions={<div className="hidden flex-wrap gap-2 sm:flex">
           {staff && <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAddUnit(true)} data-add-unit>Add unit</Button>}
           {staff && <Button icon={<Building2 className="h-4 w-4" />} onClick={() => setBuildingsOpen(true)} data-buildings-button>Buildings{blocks.length > 1 ? ` · ${blocks.length}` : ''}</Button>}
-          <Link to={`/reports?city=${encodeURIComponent(building.city)}&buildingId=${building.id}`}><Button>Site report</Button></Link>
+          <Button icon={<FileText className="h-4 w-4" />} onClick={() => void report()} data-site-report-desktop>Inspection report</Button>
         </div>} />
 
       {/* Phone: one compact card instead of the four-panel summary */}
