@@ -5,7 +5,7 @@
  *   Next:   one card per failed unit (photo, where it is, every failed part in plain words, the action), sign-off.
  * Pure jsPDF (no browser APIs), so the app and the bulk script draw the same report.
  */
-import { jsPDF } from 'jspdf';
+import { GState, jsPDF } from 'jspdf';
 import { EQUIPMENT_LABELS, type EquipmentType, type SiteReport, type SiteReportRow } from '@think/shared';
 
 type RGB = [number, number, number];
@@ -49,27 +49,100 @@ function sectionTitle(doc: jsPDF, y: number, title: string, note?: string) {
   return y + 6;
 }
 
+const HEAD_H = 48;
+const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)) as RGB;
+const alpha = (doc: jsPDF, o: number) => doc.setGState(new GState({ opacity: o, 'stroke-opacity': o }));
+/** Tracked small caps, e.g. eyebrows and labels. */
+const caps = (doc: jsPDF, s: string, x: number, y: number, size: number, color: RGB, align?: 'left' | 'right' | 'center') => {
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(size); doc.setTextColor(...color);
+  const cs = size * 0.045, w = doc.getTextWidth(s) + cs * (s.length - 1);
+  doc.text(s, align === 'right' ? x - w : align === 'center' ? x - w / 2 : x, y, { charSpace: cs });
+  return w;
+};
+
+/** The Think Health mark (the app icon): teal tile with a white tick. */
+function mark(doc: jsPDF, x: number, y: number, s: number) {
+  doc.setFillColor(19, 163, 139); doc.roundedRect(x, y, s, s * 0.8, s * 0.16, s * 0.16, 'F');
+  doc.setDrawColor(255, 255, 255); doc.setLineWidth(s * 0.13); doc.setLineCap('round'); doc.setLineJoin('round');
+  doc.lines([[s * 0.17, s * 0.17], [s * 0.35, -s * 0.38]], x + s * 0.25, y + s * 0.42, [1, 1], 'S');
+}
+
+function wordmark(doc: jsPDF, x: number, y: number, size: number) {
+  text(doc, 'think', x, y, { size, bold: true, color: [255, 255, 255] });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(size);
+  const tw = doc.getTextWidth('think');
+  text(doc, 'health', x + tw + size * 0.04, y, { size, bold: true, color: [45, 212, 175] });
+  return tw + size * 0.04 + doc.getTextWidth('health');
+}
+
+/** A ring gauge: faint track, coloured arc from 12 o'clock clockwise, round ends. */
+function ring(doc: jsPDF, cx: number, cy: number, rad: number, pct: number, c: RGB) {
+  doc.setLineCap('round'); doc.setLineWidth(2.4);
+  alpha(doc, 0.12); doc.setDrawColor(255, 255, 255); doc.circle(cx, cy, rad, 'S'); alpha(doc, 1);
+  if (pct <= 0) return;
+  doc.setDrawColor(...c);
+  const end = (Math.min(pct, 100) / 100) * Math.PI * 2, step = Math.PI / 90;
+  const pt = (a: number) => [cx + rad * Math.sin(a), cy - rad * Math.cos(a)];
+  let [px, py] = pt(0);
+  for (let a = step; a < end + step / 2; a += step) { const [qx, qy] = pt(Math.min(a, end)); doc.line(px, py, qx, qy); px = qx; py = qy; }
+  if (pct < 3) { doc.setFillColor(...c); doc.circle(px, py, 1.2, 'F'); }
+}
+
 function header(doc: jsPDF, r: SiteReport, period: string, pct: number | null) {
-  doc.setFillColor(...INK); doc.rect(0, 0, W, 46, 'F');
-  doc.setFillColor(...TEAL); doc.rect(0, 46, W, 1.6, 'F');
-  // brand
-  text(doc, 'think', MX, 13, { size: 15, bold: true, color: [255, 255, 255] });
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(15); const tw = doc.getTextWidth('think');
-  doc.setFillColor(...TEAL); doc.roundedRect(MX + tw + 1.2, 8.4, 15, 5.6, 1.4, 1.4, 'F');
-  text(doc, 'health', MX + tw + 2.6, 12.4, { size: 8.6, bold: true, color: [255, 255, 255] });
-  text(doc, 'HEALTHCARE AND SAFETY', MX + tw + 18, 12.3, { size: 6.8, bold: true, color: TEAL_LIGHT });
-  // title
-  text(doc, 'Equipment Inspection Report', MX, 26.5, { size: 21, bold: true, color: [255, 255, 255] });
-  text(doc, `${r.site}  ·  ${r.city}`, MX, 34.5, { size: 11.5, color: [226, 232, 240] });
-  text(doc, `${r.client ? `${r.client}  ·  ` : ''}${period}`, MX, 40.5, { size: 8.4, color: [148, 163, 184] });
-  // score
-  if (pct != null) {
-    const c: RGB = pct >= 90 ? GREEN : pct >= 60 ? AMBER : RED;
-    const bx = W - MX - 44, by = 14;
-    doc.setFillColor(255, 255, 255); doc.roundedRect(bx, by, 44, 25, 3, 3, 'F');
-    text(doc, `${pct}%`, bx + 22, by + 13, { size: 20, bold: true, color: c, align: 'center' });
-    text(doc, 'FIT FOR USE', bx + 22, by + 19.5, { size: 7, bold: true, color: SLATE, align: 'center' });
+  // Deep ink, gently lifting to the right.
+  const A: RGB = [8, 15, 28], B: RGB = [17, 32, 48], n = 70;
+  for (let i = 0; i < n; i++) { doc.setFillColor(...mix(A, B, i / (n - 1))); doc.rect((W / n) * i, 0, W / n + 0.2, HEAD_H, 'F'); }
+  // Quiet concentric rings behind the score.
+  const cx = W - MX - 21, cy = 24;
+  doc.saveGraphicsState(); doc.rect(0, 0, W, HEAD_H, null); doc.clip(); doc.discardPath();
+  doc.setLineWidth(0.25); doc.setDrawColor(45, 212, 175);
+  [[24, 0.10], [33, 0.07], [43, 0.045], [54, 0.03]].forEach(([rad, o]) => { alpha(doc, o); doc.circle(cx, cy, rad, 'S'); });
+  alpha(doc, 1); doc.restoreGraphicsState();
+  // Teal-to-mint accent line along the bottom edge.
+  for (let i = 0; i < n; i++) { doc.setFillColor(...mix([13, 143, 122], [94, 234, 212], i / (n - 1))); doc.rect((W / n) * i, HEAD_H, W / n + 0.2, 1.1, 'F'); }
+
+  // Brand row.
+  mark(doc, MX, 7.6, 6.4);
+  const ww = wordmark(doc, MX + 8.6, 12.4, 13);
+  alpha(doc, 0.25); doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.25); doc.line(MX + 11.6 + ww, 8.6, MX + 11.6 + ww, 12.8); alpha(doc, 1);
+  caps(doc, 'HEALTHCARE & SAFETY', MX + 14.4 + ww, 11.9, 6.2, [148, 163, 184]);
+
+  // Title block.
+  caps(doc, 'QUARTERLY SAFETY AUDIT', MX, 21.4, 6.4, [45, 212, 175]);
+  text(doc, 'Equipment Inspection Report', MX, 30, { size: 22, bold: true, color: [255, 255, 255] });
+  text(doc, r.site, MX, 37.4, { size: 12.5, bold: true, color: [241, 245, 249] });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); const sw = doc.getTextWidth(r.site);
+  doc.setFillColor(45, 212, 175); doc.circle(MX + sw + 3, 36.3, 0.6, 'F');
+  text(doc, r.city, MX + sw + 5.4, 37.4, { size: 12.5, color: [148, 163, 184] });
+  // Chips: client, period.
+  let x = MX;
+  for (const chip of [r.client, period].filter(Boolean) as string[]) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7); const w = doc.getTextWidth(chip) + 6;
+    alpha(doc, 0.09); doc.setFillColor(255, 255, 255); doc.roundedRect(x, 40.2, w, 5, 2.5, 2.5, 'F'); alpha(doc, 1);
+    text(doc, chip, x + 3, 43.6, { size: 7, bold: true, color: [203, 213, 225] });
+    x += w + 2;
   }
+
+  // Score ring.
+  if (pct != null) {
+    const c: RGB = pct >= 90 ? [52, 211, 153] : pct >= 60 ? [251, 191, 36] : [248, 113, 113];
+    ring(doc, cx, cy, 15, pct, c);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(21); const nw = doc.getTextWidth(String(pct));
+    doc.setFontSize(10); const pw = doc.getTextWidth('%');
+    text(doc, String(pct), cx - (nw + pw + 0.4) / 2, cy + 2.2, { size: 21, bold: true, color: [255, 255, 255] });
+    text(doc, '%', cx - (nw + pw + 0.4) / 2 + nw + 0.4, cy + 2.2, { size: 10, bold: true, color: c });
+    caps(doc, 'FIT FOR USE', cx, cy + 7, 5.2, [148, 163, 184], 'center');
+    caps(doc, `${r.passed} OF ${r.inspected} PASSED`, cx, cy + 21.4, 5.6, c, 'center');
+  }
+}
+
+/** Slim band on pages after the first. */
+function miniHeader(doc: jsPDF, r: SiteReport) {
+  doc.setFillColor(8, 15, 28); doc.rect(0, 0, W, 9, 'F');
+  for (let i = 0; i < 70; i++) { doc.setFillColor(...mix([13, 143, 122], [94, 234, 212], i / 69)); doc.rect((W / 70) * i, 9, W / 70 + 0.2, 0.5, 'F'); }
+  mark(doc, MX, 2.6, 4);
+  wordmark(doc, MX + 5.6, 5.9, 8.4);
+  caps(doc, `${r.site} · ${r.city}  —  EQUIPMENT INSPECTION REPORT`.toUpperCase(), W - MX, 5.7, 5.6, [148, 163, 184], 'right');
 }
 
 function infoCards(doc: jsPDF, r: SiteReport, y: number) {
@@ -237,7 +310,7 @@ export function siteReportPdf(r: SiteReport, period: string, img: ReportImages =
   doc.setProperties({ title: `Equipment Inspection Report — ${r.site}, ${r.city}`, author: 'Think Healthcare and Safety', creator: 'Think Inspect' });
   const pct = r.inspected ? Math.round((r.passed / r.inspected) * 100) : null;
   header(doc, r, period, pct);
-  let y = infoCards(doc, r, 55);
+  let y = infoCards(doc, r, HEAD_H + 7);
   y = glance(doc, r, y + 3);
   y = typeCards(doc, r, y + 2, img);
   y = actionPlan(doc, r, y);
@@ -257,7 +330,7 @@ export function siteReportPdf(r: SiteReport, period: string, img: ReportImages =
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
-    if (i > 1) { doc.setFillColor(...INK); doc.rect(0, 0, W, 8, 'F'); text(doc, `${r.site} · ${r.city} — Equipment Inspection Report`, MX, 5.4, { size: 7.4, bold: true, color: [226, 232, 240] }); }
+    if (i > 1) miniHeader(doc, r);
     doc.setDrawColor(...RULE); doc.setLineWidth(0.3); doc.line(MX, H - 11.5, W - MX, H - 11.5);
     text(doc, 'Think Healthcare and Safety  ·  Equipment Inspection Report', MX, H - 7.5, { size: 7, color: MUTED });
     text(doc, `Report date ${day(r.generatedOn)}  ·  Page ${i} of ${pages}`, W - MX, H - 7.5, { size: 7, color: MUTED, align: 'right' });
