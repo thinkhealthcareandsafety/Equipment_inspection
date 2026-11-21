@@ -305,7 +305,7 @@ function signOff(doc: jsPDF, r: SiteReport, y: number) {
   return y + 26;
 }
 
-export function siteReportPdf(r: SiteReport, period: string, img: ReportImages = { types: {} }): jsPDF {
+export function siteReportPdf(r: SiteReport, period: string, img: ReportImages = { types: {} }, comment?: string): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   doc.setProperties({ title: `Equipment Inspection Report — ${r.site}, ${r.city}`, author: 'Think Healthcare and Safety', creator: 'Think Inspect' });
   const pct = r.inspected ? Math.round((r.passed / r.inspected) * 100) : null;
@@ -314,6 +314,16 @@ export function siteReportPdf(r: SiteReport, period: string, img: ReportImages =
   y = glance(doc, r, y + 3);
   y = typeCards(doc, r, y + 2, img);
   y = actionPlan(doc, r, y);
+  if (comment) {
+    const lines = wrap(doc, comment, CW - 34, 8.8);
+    const h = 6 + lines.length * 4;
+    if (y + h + 2 > BOTTOM) { doc.addPage(); y = 18; }
+    doc.setFillColor(...AMBER_SOFT); doc.roundedRect(MX, y, CW, h, 2.4, 2.4, 'F');
+    doc.setFillColor(...AMBER); doc.circle(MX + 5, y + 5, 1.8, 'F');
+    text(doc, 'Comment:', MX + 9, y + 6.3, { size: 8.8, bold: true, color: AMBER });
+    text(doc, lines, MX + 27, y + 6.3, { size: 8.8, color: INK });
+    y += h + 4;
+  }
 
   if (r.failedRows.length) {
     if (y + 40 > BOTTOM) { doc.addPage(); y = 18; } else y += 2;

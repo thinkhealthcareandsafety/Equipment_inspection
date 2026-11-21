@@ -7,6 +7,7 @@ import { siteReportPdf, type ReportImages } from './siteReportPdf.ts';
 /** Who inspected, when it is not simply the names on the inspections (Sumit, 21 Nov 2026). */
 const DONE_BY: Record<string, string[]> = { NKP: ['Ashish Dalal and team'], 'CapitaLand ITP': ['Ashish Dalal', 'Shikha Dixit'] };
 
+const COMMENTS: Record<string, string> = { NKP: 'We need to fill air in all the Vissco wheelchairs.' };
 const TYPES: EquipmentType[] = ['wheelchair', 'scoop_stretcher', 'folding_stretcher'];
 
 /** Any image URL → a small JPEG data URL the PDF can embed (handles WebP too). Undefined when offline or broken. */
@@ -46,5 +47,5 @@ export async function downloadSiteReport(building: Building): Promise<void> {
       if (d) img.products![k] = d;
     }),
   ]);
-  siteReportPdf(r, quarterLabel(q), img).save(`${building.city} - ${building.name} - Equipment Inspection Report.pdf`);
+  siteReportPdf(r, quarterLabel(q), img, COMMENTS[building.name]).save(`${building.city} - ${building.name} - Equipment Inspection Report.pdf`);
 }
