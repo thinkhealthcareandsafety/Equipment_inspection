@@ -216,7 +216,7 @@ const IMPORTANCE = ['new_unit', 'tyre', 'brakes', 'belts', 'rests', 'locks', 'an
 const PRIORITY: Record<string, ['CRITICAL' | 'HIGH' | 'ROUTINE', RGB, RGB]> = {
   new_unit: ['CRITICAL', RED, RED_SOFT], tyre: ['CRITICAL', RED, RED_SOFT], brakes: ['CRITICAL', RED, RED_SOFT],
   belts: ['HIGH', AMBER, AMBER_SOFT], rests: ['HIGH', AMBER, AMBER_SOFT], locks: ['HIGH', AMBER, AMBER_SOFT], bearing: ['HIGH', AMBER, AMBER_SOFT], repair: ['HIGH', AMBER, AMBER_SOFT],
-  anti_tipper: ['ROUTINE', MUTED, PANEL], air: ['ROUTINE', MUTED, PANEL], grease: ['ROUTINE', MUTED, PANEL],
+  anti_tipper: ['ROUTINE', MUTED, PANEL], air: ['HIGH', AMBER, AMBER_SOFT], grease: ['ROUTINE', MUTED, PANEL],
 };
 
 function actionPlan(doc: jsPDF, r: SiteReport, y: number) {

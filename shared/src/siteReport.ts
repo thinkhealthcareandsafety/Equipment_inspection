@@ -85,6 +85,22 @@ export interface SiteReport {
   actionPlan: ActionLine[];
 }
 
+/** Sites where tyre air was NOT filled on the visit (Sumit, 23 Nov 2026). Their Vissco wheelchairs get "Fill air in tyres" as an action instead. */
+export const AIR_NOT_FILLED = ['NKP'];
+
+/** Rewrites a report for a site where air was not filled: no "air filled" claims, and filling air becomes an action. */
+export function markAirNotFilled(r: SiteReport): SiteReport {
+  const n = r.airFilled;
+  if (!n) return r;
+  const failedRows = r.failedRows.map((u) => !u.airFilled ? u : {
+    ...u, airFilled: false, needs: u.needs.includes('air') ? u.needs : ['air' as Need, ...u.needs],
+    action: `${NEED_LABELS.air}; ${u.action.replace(/^Air filled to optimum range\.\s*/, '')}`,
+  });
+  const actionPlan = r.actionPlan.some((a) => a.need === 'air') ? r.actionPlan
+    : [...r.actionPlan, { need: 'air' as Need, label: NEED_LABELS.air, units: n, byType: { wheelchair: n }, belts: 0 }];
+  return { ...r, airFilled: 0, failedRows, actionPlan };
+}
+
 /** The part of the unit a check is about, in two or three words. */
 export function partName(label: string): string {
   const l = label.toLowerCase();

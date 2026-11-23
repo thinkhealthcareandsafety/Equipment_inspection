@@ -1,5 +1,5 @@
 /** Builds and downloads a site's Equipment Inspection Report for the current quarter, from the data on this device. */
-import { buildSiteReport, DEFAULT_TEMPLATES, quarterLabel, quarterOf, todayISO, type Building, type EquipmentType } from '@think/shared';
+import { AIR_NOT_FILLED, markAirNotFilled, buildSiteReport, DEFAULT_TEMPLATES, quarterLabel, quarterOf, todayISO, type Building, type EquipmentType } from '@think/shared';
 import { db } from './db.ts';
 import { productPhotoUrlByKey } from './products.ts';
 import { siteReportPdf, type ReportImages } from './siteReportPdf.ts';
@@ -34,7 +34,8 @@ export async function downloadSiteReport(building: Building): Promise<void> {
     db.templates.toArray(),
   ]);
   const t = { ...DEFAULT_TEMPLATES, ...Object.fromEntries(templates.map((x) => [x.id, x])) };
-  const r = buildSiteReport({ building, client, floors, assets, inspections, templates: t, from: q.from, to: q.to, doneBy: DONE_BY[building.name], today: todayISO() });
+  const built = buildSiteReport({ building, client, floors, assets, inspections, templates: t, from: q.from, to: q.to, doneBy: DONE_BY[building.name], today: todayISO() });
+  const r = AIR_NOT_FILLED.includes(building.name) ? markAirNotFilled(built) : built;
   if (!r.inspected) throw new Error(`Nothing inspected at ${building.name} yet this quarter`);
 
   const img: ReportImages = { types: {}, products: {} };
