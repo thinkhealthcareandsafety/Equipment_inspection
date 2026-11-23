@@ -38,7 +38,7 @@ export async function downloadSiteReport(building: Building): Promise<void> {
   if (!r.inspected) throw new Error(`Nothing inspected at ${building.name} yet this quarter`);
 
   const img: ReportImages = { types: {}, products: {} };
-  const keys = [...new Set(r.failedRows.flatMap((u) => u.photoKeys))];
+  const keys = [...new Set([...r.failedRows.flatMap((u) => u.photoKeys), ...r.byType.flatMap((t) => t.photoKeys)])];
   await Promise.all([
     ...TYPES.map(async (type) => { const d = await asJpeg(`/equipment/photo-${type}.jpg`); if (d) img.types[type] = d; }),
     ...keys.map(async (k) => {

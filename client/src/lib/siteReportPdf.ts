@@ -188,9 +188,12 @@ function typeCards(doc: jsPDF, r: SiteReport, y: number, img: ReportImages) {
   types.forEach((t, i) => {
     const x = MX + i * (cw + gap);
     doc.setDrawColor(...RULE); doc.setLineWidth(0.3); doc.setFillColor(255, 255, 255); doc.roundedRect(x, y, cw, h, 2.6, 2.6, 'FD');
-    photo(doc, img.types[t.type], x + 3, y + 3, cw - 6, 26);
+    photo(doc, t.photoKeys.map((k) => img.products?.[k]).find(Boolean) ?? img.types[t.type], x + 3, y + 3, cw - 6, 26);
     text(doc, EQUIPMENT_LABELS[t.type], x + 4, y + 35, { size: 10.5, bold: true });
-    text(doc, `${t.inspected} of ${t.total} inspected`, x + 4, y + 40.5, { size: 8, color: MUTED });
+    { const count = `${t.inspected} of ${t.total} inspected`; let words = t.product.split(/\s+/).filter(Boolean); doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+      const line = () => [words.join(' '), count].filter(Boolean).join('  ·  ');
+      while (words.length && doc.getTextWidth(line()) > cw - 8) words = words.slice(0, -1);
+      text(doc, line(), x + 4, y + 40.5, { size: 8, color: MUTED }); }
     // pills
     const pill = (label: string, c: RGB, soft: RGB, px: number) => {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(8); const w = doc.getTextWidth(label) + 5;
@@ -291,6 +294,20 @@ function unitRow(doc: jsPDF, u: SiteReportRow, y: number, img: ReportImages, zeb
   return y + h;
 }
 
+export const TRAINING_ACTION = 'Training on how to use these items is important. All site people who assisted with the inspection were not aware of the full features and usage of the wheelchair, scoop stretcher, foldable stretcher and AED.';
+
+function trainingAction(doc: jsPDF, y: number) {
+  const lines = wrap(doc, TRAINING_ACTION, CW - 16, 10, true);
+  const h = 15 + lines.length * 4.8;
+  if (y + h + 4 + 34 > BOTTOM) { doc.addPage(); y = 18; } // keep it with the sign-off
+  y += 4;
+  doc.setFillColor(255, 247, 214); doc.roundedRect(MX, y, CW, h, 2.4, 2.4, 'F');
+  doc.setFillColor(...AMBER); doc.roundedRect(MX, y, 2.2, h, 1.1, 1.1, 'F');
+  caps(doc, 'ACTION REQUIRED · TRAINING', MX + 7, y + 7, 7.2, AMBER);
+  text(doc, lines, MX + 7, y + 13.4, { size: 10, bold: true, color: INK });
+  return y + h + 2;
+}
+
 function signOff(doc: jsPDF, r: SiteReport, y: number) {
   if (y + 30 > BOTTOM) { doc.addPage(); y = 20; }
   y += 6;
@@ -335,6 +352,7 @@ export function siteReportPdf(r: SiteReport, period: string, img: ReportImages =
       y = next;
     });
   }
+  y = trainingAction(doc, y);
   signOff(doc, r, y);
 
   const pages = doc.getNumberOfPages();

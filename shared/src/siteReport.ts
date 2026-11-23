@@ -76,7 +76,9 @@ export interface SiteReport {
   dates: string[]; doneBy: string[]; generatedOn: string;
   total: number; inspected: number; passed: number; failed: number; notInspected: number;
   byType: { type: EquipmentType; label: string; total: number; inspected: number; passed: number; failed: number;
-    needs: Partial<Record<Need, number>>; belts: number }[];
+    needs: Partial<Record<Need, number>>; belts: number;
+    /** The site's most common product of this type: its photo keys and name (e.g. "Vissco Superio"). */
+    photoKeys: string[]; product: string }[];
   failedRows: SiteReportRow[];
   airFilled: number;
   /** Everything to do across the site, biggest first ("Needs new unit" always first). */
@@ -116,13 +118,15 @@ export function buildSiteReport(o: {
     if (!had || (had.header.inspectionDate ?? '') < d || ((had.header.inspectionDate ?? '') === d && had.updatedAt < i.updatedAt)) latest.set(i.assetId, i);
   }
   const types: EquipmentType[] = ['wheelchair', 'scoop_stretcher', 'folding_stretcher'];
-  const byType = types.map((type) => ({ type, label: EQUIPMENT_LABELS[type], total: 0, inspected: 0, passed: 0, failed: 0, needs: {} as Partial<Record<Need, number>>, belts: 0 }));
+  const byType = types.map((type) => ({ type, label: EQUIPMENT_LABELS[type], total: 0, inspected: 0, passed: 0, failed: 0, needs: {} as Partial<Record<Need, number>>, belts: 0, photoKeys: [] as string[], product: '' }));
+  const prodCount = new Map<string, { n: number; keys: string[]; label: string; type: EquipmentType }>();
   const rows: SiteReportRow[] = [];
   let airFilled = 0;
   for (const a of units) {
     const row = byType.find((r) => r.type === a.equipmentType);
     if (!row) continue;
     row.total++;
+    { const keys = productKeys(a); const id = `${a.equipmentType}|${keys.join(',')}`; const e = prodCount.get(id) ?? { n: 0, keys, label: productLabel(a), type: a.equipmentType }; e.n++; prodCount.set(id, e); }
     const insp = latest.get(a.id);
     if (!insp) continue;
     row.inspected++;
@@ -170,6 +174,10 @@ export function buildSiteReport(o: {
     plan.set(n, line);
   }
   const actionPlan = [...plan.values()].sort((x, y) => Number(y.need === 'new_unit') - Number(x.need === 'new_unit') || y.units - x.units);
+  for (const row of byType) {
+    const top = [...prodCount.values()].filter((e) => e.type === row.type).sort((a, b) => b.n - a.n)[0];
+    if (top) { row.photoKeys = top.keys; row.product = row.type === 'wheelchair' && /^vissco$/i.test(top.label) ? 'Vissco Superio' : top.label; }
+  }
   const inspected = byType.reduce((n, r) => n + r.inspected, 0);
   const passed = byType.reduce((n, r) => n + r.passed, 0);
   const dates = [...new Set([...latest.values()].map((i) => i.header.inspectionDate!))].sort();
