@@ -297,42 +297,23 @@ function unitRow(doc: jsPDF, u: SiteReportRow, y: number, img: ReportImages, zeb
 export const TRAINING_ITEMS = ['Wheelchair', 'Scoop Stretcher', 'Foldable Stretcher', 'AED Machine'];
 export const TRAINING_ACTION = 'Training on how to use these items is important. All site people who assisted with the inspection were not aware of the full features and usage of the Wheelchair, Scoop Stretcher, Foldable Stretcher and AED Machine.';
 
-/** The closing action: a dark, branded panel that matches the cover header. */
+/** The closing action: plain text, bold, with a soft highlighter behind each line (no box). */
 function trainingAction(doc: jsPDF, y: number) {
-  const tx = MX + 24, tw = CW - 30;
-  const body = wrap(doc, 'All site people who assisted with the inspection were not aware of the full features and usage of:', tw, 9.4);
-  const h = 31 + body.length * 4.4 + 10;
+  const lines = wrap(doc, TRAINING_ACTION, CW - 4, 10.5, true);
+  const h = 12 + lines.length * 5.6;
   if (y + h + 6 + 34 > BOTTOM) { doc.addPage(); y = 18; } // keep it with the sign-off
-  y += 6;
-  // Panel: deep ink gradient, rounded, with a mint edge glow.
-  doc.saveGraphicsState(); doc.roundedRect(MX, y, CW, h, 3.2, 3.2, null); doc.clip(); doc.discardPath();
-  const n = 60, A: RGB = [8, 15, 28], B: RGB = [17, 32, 48];
-  for (let i = 0; i < n; i++) { doc.setFillColor(...mix(A, B, i / (n - 1))); doc.rect(MX + (CW / n) * i, y, CW / n + 0.2, h, 'F'); }
-  doc.setLineWidth(0.25); doc.setDrawColor(45, 212, 175);
-  [[18, 0.10], [28, 0.06], [40, 0.035]].forEach(([rad, o]) => { alpha(doc, o); doc.circle(MX + CW - 6, y + h / 2, rad, 'S'); });
-  alpha(doc, 1);
-  for (let i = 0; i < n; i++) { doc.setFillColor(...mix([13, 143, 122], [94, 234, 212], i / (n - 1))); doc.rect(MX + (CW / n) * i, y + h - 1, CW / n + 0.2, 1, 'F'); }
-  doc.restoreGraphicsState();
-  // Badge: amber ring with an exclamation mark.
-  const bx = MX + 12, by = y + 15;
-  doc.setFillColor(251, 191, 36); alpha(doc, 0.16); doc.circle(bx, by, 7.4, 'F'); alpha(doc, 1);
-  doc.setDrawColor(251, 191, 36); doc.setLineWidth(0.7); doc.circle(bx, by, 5.4, 'S');
-  text(doc, '!', bx, by + 2.5, { size: 14, bold: true, color: [251, 191, 36], align: 'center' });
-  // Words.
-  caps(doc, 'ACTION REQUIRED  ·  TRAINING', tx, y + 9, 6.6, [251, 191, 36]);
-  text(doc, 'Training on how to use these items is important', tx, y + 16.5, { size: 13, bold: true, color: [255, 255, 255] });
-  text(doc, body, tx, y + 23, { size: 9.4, color: [203, 213, 225] });
-  // Equipment chips.
-  let cx = tx; const cy = y + 25.5 + body.length * 4.4;
-  for (const item of TRAINING_ITEMS) {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.4); const w = doc.getTextWidth(item) + 9;
-    alpha(doc, 0.1); doc.setFillColor(255, 255, 255); doc.roundedRect(cx, cy, w, 6.4, 3.2, 3.2, 'F'); alpha(doc, 1);
-    doc.setFillColor(45, 212, 175); doc.circle(cx + 3.2, cy + 3.2, 0.9, 'F');
-    text(doc, item, cx + 5.4, cy + 4.4, { size: 8.4, bold: true, color: [255, 255, 255] });
-    cx += w + 2.4;
-  }
-  return y + h + 2;
+  y += 8;
+  caps(doc, 'ACTION REQUIRED', MX, y, 6.8, AMBER);
+  y += 7;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
+  lines.forEach((l, i) => {
+    const ly = y + i * 5.6;
+    doc.setFillColor(254, 240, 138); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.rect(MX - 0.8, ly - 3.9, doc.getTextWidth(l) + 1.6, 5.1, 'F');
+    text(doc, l, MX, ly, { size: 10.5, bold: true, color: INK });
+  });
+  return y + lines.length * 5.6 + 2;
 }
+
 
 function signOff(doc: jsPDF, r: SiteReport, y: number) {
   if (y + 30 > BOTTOM) { doc.addPage(); y = 20; }
