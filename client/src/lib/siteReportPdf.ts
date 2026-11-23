@@ -303,8 +303,6 @@ function trainingAction(doc: jsPDF, y: number) {
   const h = 12 + lines.length * 5.6;
   if (y + h + 6 + 34 > BOTTOM) { doc.addPage(); y = 18; } // keep it with the sign-off
   y += 8;
-  caps(doc, 'ACTION REQUIRED', MX, y, 6.8, AMBER);
-  y += 7;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
   lines.forEach((l, i) => {
     const ly = y + i * 5.6;
