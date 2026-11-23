@@ -23,13 +23,18 @@ const TYPE_SHORT: Record<EquipmentType, [string, string]> = {
 } as Record<EquipmentType, [string, string]>;
 
 /** Photos as JPEG data URLs: one per type, and optionally one per product key (see productKeys). */
-export interface ReportImages { types: Partial<Record<EquipmentType, string>>; products?: Record<string, string> }
+export interface ReportImages { types: Partial<Record<EquipmentType, string>>; products?: Record<string, string>; fonts?: ReportFonts }
+/** Manrope TTFs as base64 (regular 500, bold 700, heavy 800). */
+export interface ReportFonts { regular: string; bold: string; heavy: string }
 
-function text(doc: jsPDF, s: string | string[], x: number, y: number, o: { size?: number; bold?: boolean; color?: RGB; align?: 'left' | 'right' | 'center' } = {}) {
-  doc.setFont('helvetica', o.bold ? 'bold' : 'normal'); doc.setFontSize(o.size ?? 9); doc.setTextColor(...(o.color ?? INK));
+let FONT = 'helvetica';
+const font = (doc: jsPDF, style: 'normal' | 'bold' | 'heavy') => doc.setFont(FONT, FONT === 'helvetica' && style === 'heavy' ? 'bold' : style);
+
+function text(doc: jsPDF, s: string | string[], x: number, y: number, o: { size?: number; bold?: boolean; heavy?: boolean; color?: RGB; align?: 'left' | 'right' | 'center' } = {}) {
+  font(doc, o.heavy ? 'heavy' : o.bold ? 'bold' : 'normal'); doc.setFontSize(o.size ?? 9); doc.setTextColor(...(o.color ?? INK));
   doc.text(s, x, y, o.align ? { align: o.align } : undefined);
 }
-const wrap = (doc: jsPDF, s: string, w: number, size: number, bold = false) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); return doc.splitTextToSize(s, w) as string[]; };
+const wrap = (doc: jsPDF, s: string, w: number, size: number, bold = false) => { font(doc, bold ? 'bold' : 'normal'); doc.setFontSize(size); return doc.splitTextToSize(s, w) as string[]; };
 
 function photo(doc: jsPDF, data: string | undefined, x: number, y: number, w: number, h: number) {
   doc.setFillColor(255, 255, 255); doc.roundedRect(x, y, w, h, 2, 2, 'F');
@@ -43,10 +48,9 @@ function photo(doc: jsPDF, data: string | undefined, x: number, y: number, w: nu
 }
 
 function sectionTitle(doc: jsPDF, y: number, title: string, note?: string) {
-  doc.setFillColor(...TEAL); doc.roundedRect(MX, y - 3.6, 1.4, 4.6, 0.7, 0.7, 'F');
-  text(doc, title, MX + 3.6, y, { size: 12, bold: true });
-  if (note) text(doc, note, W - MX, y, { size: 8, color: MUTED, align: 'right' });
-  return y + 6;
+  text(doc, title, MX, y, { size: 12, heavy: true });
+  if (note) text(doc, note, W - MX, y, { size: 7.6, color: MUTED, align: 'right' });
+  return y + 5.4;
 }
 
 const HEAD_H = 48;
@@ -54,7 +58,7 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(
 const alpha = (doc: jsPDF, o: number) => doc.setGState(new GState({ opacity: o, 'stroke-opacity': o }));
 /** Tracked small caps, e.g. eyebrows and labels. */
 const caps = (doc: jsPDF, s: string, x: number, y: number, size: number, color: RGB, align?: 'left' | 'right' | 'center') => {
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(size); doc.setTextColor(...color);
+  font(doc, 'bold'); doc.setFontSize(size); doc.setTextColor(...color);
   const cs = size * 0.045, w = doc.getTextWidth(s) + cs * (s.length - 1);
   doc.text(s, align === 'right' ? x - w : align === 'center' ? x - w / 2 : x, y, { charSpace: cs });
   return w;
@@ -69,7 +73,7 @@ function mark(doc: jsPDF, x: number, y: number, s: number) {
 
 function wordmark(doc: jsPDF, x: number, y: number, size: number) {
   text(doc, 'think', x, y, { size, bold: true, color: [255, 255, 255] });
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(size);
+  font(doc, 'bold'); doc.setFontSize(size);
   const tw = doc.getTextWidth('think');
   text(doc, 'health', x + tw + size * 0.04, y, { size, bold: true, color: [45, 212, 175] });
   return tw + size * 0.04 + doc.getTextWidth('health');
@@ -109,15 +113,15 @@ function header(doc: jsPDF, r: SiteReport, period: string, pct: number | null) {
 
   // Title block.
   caps(doc, 'QUARTERLY SAFETY AUDIT', MX, 21.4, 6.4, [45, 212, 175]);
-  text(doc, 'Equipment Inspection Report', MX, 30, { size: 22, bold: true, color: [255, 255, 255] });
+  text(doc, 'Equipment Inspection Report', MX, 30, { size: 22, heavy: true, color: [255, 255, 255] });
   text(doc, r.site, MX, 37.4, { size: 12.5, bold: true, color: [241, 245, 249] });
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); const sw = doc.getTextWidth(r.site);
+  font(doc, 'bold'); doc.setFontSize(12.5); const sw = doc.getTextWidth(r.site);
   doc.setFillColor(45, 212, 175); doc.circle(MX + sw + 3, 36.3, 0.6, 'F');
   text(doc, r.city, MX + sw + 5.4, 37.4, { size: 12.5, color: [148, 163, 184] });
   // Chips: client, period.
   let x = MX;
-  for (const chip of [r.client, period].filter(Boolean) as string[]) {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(7); const w = doc.getTextWidth(chip) + 6;
+  for (const chip of [r.client, period, plural(r.total, 'unit')].filter(Boolean) as string[]) {
+    font(doc, 'bold'); doc.setFontSize(7); const w = doc.getTextWidth(chip) + 6;
     alpha(doc, 0.09); doc.setFillColor(255, 255, 255); doc.roundedRect(x, 40.2, w, 5, 2.5, 2.5, 'F'); alpha(doc, 1);
     text(doc, chip, x + 3, 43.6, { size: 7, bold: true, color: [203, 213, 225] });
     x += w + 2;
@@ -127,9 +131,9 @@ function header(doc: jsPDF, r: SiteReport, period: string, pct: number | null) {
   if (pct != null) {
     const c: RGB = pct >= 90 ? [52, 211, 153] : pct >= 60 ? [251, 191, 36] : [248, 113, 113];
     ring(doc, cx, cy, 15, pct, c);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(21); const nw = doc.getTextWidth(String(pct));
+    font(doc, 'bold'); doc.setFontSize(21); const nw = doc.getTextWidth(String(pct));
     doc.setFontSize(10); const pw = doc.getTextWidth('%');
-    text(doc, String(pct), cx - (nw + pw + 0.4) / 2, cy + 2.2, { size: 21, bold: true, color: [255, 255, 255] });
+    text(doc, String(pct), cx - (nw + pw + 0.4) / 2, cy + 2.2, { size: 21, heavy: true, color: [255, 255, 255] });
     text(doc, '%', cx - (nw + pw + 0.4) / 2 + nw + 0.4, cy + 2.2, { size: 10, bold: true, color: c });
     caps(doc, 'FIT FOR USE', cx, cy + 7, 5.2, [148, 163, 184], 'center');
     caps(doc, `${r.passed} OF ${r.inspected} PASSED`, cx, cy + 21.4, 5.6, c, 'center');
@@ -145,103 +149,108 @@ function miniHeader(doc: jsPDF, r: SiteReport) {
   caps(doc, `${r.site} · ${r.city}  —  EQUIPMENT INSPECTION REPORT`.toUpperCase(), W - MX, 5.7, 5.6, [148, 163, 184], 'right');
 }
 
-function infoCards(doc: jsPDF, r: SiteReport, y: number) {
+/** Site, date, inspectors: three columns split by hairlines, closed by a rule. */
+function facts(doc: jsPDF, r: SiteReport, y: number) {
   const loc = r.address ? (r.address.toLowerCase().startsWith(r.site.toLowerCase()) ? r.address : `${r.site}, ${r.address}`) : `${r.site}, ${r.city}`;
-  const cards: [string, string][] = [['SITE LOCATION', loc], ['DATE OF INSPECTION', dates(r.dates)], ['INSPECTION DONE BY', r.doneBy.join(', ') || '—']];
-  const gap = 4, cw = (CW - gap * 2) / 3;
-  const lines = cards.map(([, v], i) => wrap(doc, v, (i === 0 ? cw : cw) - 8, 9.2).slice(0, 4));
-  const h = 11 + Math.max(...lines.map((l) => l.length)) * 4.2;
-  cards.forEach(([k], i) => {
-    const x = MX + i * (cw + gap);
-    doc.setFillColor(...PANEL); doc.roundedRect(x, y, cw, h, 2.4, 2.4, 'F');
-    text(doc, k, x + 4, y + 6, { size: 6.8, bold: true, color: MUTED });
-    text(doc, lines[i], x + 4, y + 11.4, { size: 9.2, bold: i > 0, color: INK });
-  });
-  return y + h + 4.5;
-}
-
-function glance(doc: jsPDF, r: SiteReport, y: number) {
-  y = sectionTitle(doc, y, 'At a glance', `${r.inspected} of ${plural(r.total, 'unit')} inspected`);
-  const parts: [number, RGB][] = [[r.passed, GREEN], [r.failed, RED], [r.notInspected, NOT]];
-  const total = Math.max(1, r.total);
+  const cols: [string, string, number][] = [['SITE LOCATION', loc, CW * 0.42], ['INSPECTED ON', dates(r.dates), CW * 0.25], ['INSPECTED BY', r.doneBy.join(', ') || '—', CW * 0.33]];
+  const lines = cols.map(([, v, w], i) => wrap(doc, v, w - (i ? 10 : 6), 9, true).slice(0, 3));
+  const h = 12 + Math.max(...lines.map((l) => l.length)) * 4.3;
   let x = MX;
-  doc.setFillColor(...RULE); doc.roundedRect(MX, y, CW, 6, 3, 3, 'F');
-  parts.forEach(([n, c]) => { if (!n) return; const w = (n / total) * CW; doc.setFillColor(...c); doc.rect(x, y, w, 6, 'F'); x += w; });
-  // round the bar's ends
-  doc.setDrawColor(255, 255, 255); doc.setLineWidth(1.2); doc.roundedRect(MX - 0.6, y - 0.6, CW + 1.2, 7.2, 3.6, 3.6, 'S');
-  y += 11;
-  const legend: [string, number, RGB][] = [['Passed — fit for use', r.passed, GREEN], ['Failed — do not use', r.failed, RED], ['Not inspected yet', r.notInspected, NOT]];
-  legend.forEach(([label, n, c], i) => {
-    const lx = MX + i * (CW / 3);
-    doc.setFillColor(...c); doc.circle(lx + 1.6, y - 1.3, 1.6, 'F');
-    text(doc, String(n), lx + 5, y, { size: 13, bold: true, color: n && c !== NOT ? c : INK });
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); const nw = doc.getTextWidth(String(n));
-    text(doc, label, lx + 6.5 + nw, y, { size: 8.4, color: SLATE });
+  cols.forEach(([k, , w], i) => {
+    const tx = i ? x + 5 : x;
+    if (i) { doc.setDrawColor(...RULE); doc.setLineWidth(0.25); doc.line(x, y + 2, x, y + h - 2); }
+    caps(doc, k, tx, y + 6, 6.2, MUTED);
+    text(doc, lines[i], tx, y + 11.6, { size: 9, bold: true, color: INK });
+    x += w;
   });
-  return y + 8;
+  doc.setDrawColor(...RULE); doc.setLineWidth(0.25); doc.line(MX, y + h, MX + CW, y + h);
+  return y + h + 5;
 }
 
+/** Four headline numbers as soft tiles. */
+function kpis(doc: jsPDF, r: SiteReport, y: number) {
+  const tiles: [number, string, RGB][] = [[r.inspected, 'Inspected', INK], [r.passed, 'Fit for use', GREEN], [r.failed, 'Do not use', RED], [r.notInspected, 'Not inspected', INK]];
+  const gap = 3.4, tw = (CW - gap * 3) / 4, h = 17;
+  tiles.forEach(([n, label, c], i) => {
+    const x = MX + i * (tw + gap);
+    doc.setFillColor(...PANEL); doc.roundedRect(x, y, tw, h, 2.6, 2.6, 'F');
+    text(doc, String(n), x + 4.4, y + 9.4, { size: 20, heavy: true, color: n || c === INK ? c : MUTED });
+    text(doc, label, x + 4.4, y + 14, { size: 7.4, bold: true, color: MUTED });
+  });
+  return y + h + 8;
+}
+
+/** One card per equipment type: real brand photo, model, pass bar, counts. */
 function typeCards(doc: jsPDF, r: SiteReport, y: number, img: ReportImages) {
   const types = r.byType.filter((t) => t.total);
-  y = sectionTitle(doc, y, 'Equipment inspected');
-  const gap = 4, cw = (CW - gap * 2) / 3, h = 56;
+  y = sectionTitle(doc, y, 'Equipment inspected', 'Passed vs failed by type');
+  const cols = Math.max(2, types.length), gap = 3.6, cw = (CW - gap * (cols - 1)) / cols, h = 27;
+  const pw = cols === 3 ? 17 : 24;
   types.forEach((t, i) => {
     const x = MX + i * (cw + gap);
-    doc.setDrawColor(...RULE); doc.setLineWidth(0.3); doc.setFillColor(255, 255, 255); doc.roundedRect(x, y, cw, h, 2.6, 2.6, 'FD');
-    photo(doc, t.photoKeys.map((k) => img.products?.[k]).find(Boolean) ?? img.types[t.type], x + 3, y + 3, cw - 6, 26);
-    text(doc, EQUIPMENT_LABELS[t.type], x + 4, y + 35, { size: 10.5, bold: true });
-    { const count = `${t.inspected} of ${t.total} inspected`; let words = t.product.split(/\s+/).filter(Boolean); doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
-      const line = () => [words.join(' '), count].filter(Boolean).join('  ·  ');
-      while (words.length && doc.getTextWidth(line()) > cw - 8) words = words.slice(0, -1);
-      text(doc, line(), x + 4, y + 40.5, { size: 8, color: MUTED }); }
-    // pills
-    const pill = (label: string, c: RGB, soft: RGB, px: number) => {
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); const w = doc.getTextWidth(label) + 5;
-      doc.setFillColor(...soft); doc.roundedRect(px, y + 44, w, 6, 3, 3, 'F'); text(doc, label, px + 2.5, y + 48.2, { size: 8, bold: true, color: c });
-      return px + w + 2;
-    };
-    let px = pill(`${t.passed} passed`, GREEN, [232, 248, 238], x + 4);
-    if (t.failed) px = pill(`${t.failed} failed`, RED, RED_SOFT, px);
+    doc.setDrawColor(...RULE); doc.setLineWidth(0.3); doc.setFillColor(255, 255, 255); doc.roundedRect(x, y, cw, h, 2.8, 2.8, 'FD');
+    photo(doc, t.photoKeys.map((k) => img.products?.[k]).find(Boolean) ?? img.types[t.type], x + 2, y + 2.5, pw, h - 5);
+    const tx = x + pw + 4, tw = cw - pw - 7;
+    text(doc, EQUIPMENT_LABELS[t.type], tx, y + 7.4, { size: 9.6, heavy: true });
+    let words = t.product.split(/\s+/).filter(Boolean);
+    const sub = () => [words.join(' '), plural(t.total, 'unit')].filter(Boolean).join('  ·  ');
+    font(doc, 'normal'); doc.setFontSize(7.2);
+    while (words.length && doc.getTextWidth(sub()) > tw) words = words.slice(0, -1);
+    text(doc, sub(), tx, y + 11.6, { size: 7.2, color: MUTED });
+    // pass bar
+    const by = y + 15, bh = 2.2;
+    doc.setFillColor(...(t.inspected ? RED : RULE)); doc.roundedRect(tx, by, tw, bh, 1.1, 1.1, 'F');
+    if (t.inspected && t.passed) {
+      const gw = (t.passed / t.inspected) * tw;
+      doc.setFillColor(...GREEN); doc.roundedRect(tx, by, gw, bh, 1.1, 1.1, 'F');
+      if (gw > 2.2 && gw < tw - 1.1) doc.rect(tx + gw - 1.1, by, 1.1, bh, 'F');
+    }
+    text(doc, `${t.passed} passed`, tx, by + 6.6, { size: 7.4, bold: true, color: GREEN });
+    text(doc, t.inspected < t.total ? `${t.failed} failed · ${t.total - t.inspected} pending` : `${t.failed} failed`, tx + tw, by + 6.6, { size: 7.4, bold: true, color: t.failed ? RED : MUTED, align: 'right' });
   });
-  return y + h + 6;
+  return y + h + 8;
 }
 
 const IMPORTANCE = ['new_unit', 'tyre', 'brakes', 'belts', 'rests', 'locks', 'anti_tipper', 'bearing', 'repair', 'air', 'grease'];
 
+const PRIORITY: Record<string, ['CRITICAL' | 'HIGH' | 'ROUTINE', RGB, RGB]> = {
+  new_unit: ['CRITICAL', RED, RED_SOFT], tyre: ['CRITICAL', RED, RED_SOFT], brakes: ['CRITICAL', RED, RED_SOFT],
+  belts: ['HIGH', AMBER, AMBER_SOFT], rests: ['HIGH', AMBER, AMBER_SOFT], locks: ['HIGH', AMBER, AMBER_SOFT], bearing: ['HIGH', AMBER, AMBER_SOFT], repair: ['HIGH', AMBER, AMBER_SOFT],
+  anti_tipper: ['ROUTINE', MUTED, PANEL], air: ['ROUTINE', MUTED, PANEL], grease: ['ROUTINE', MUTED, PANEL],
+};
+
 function actionPlan(doc: jsPDF, r: SiteReport, y: number) {
   const plan = [...r.actionPlan].sort((a, b) => IMPORTANCE.indexOf(a.need) - IMPORTANCE.indexOf(b.need));
-  if (y + 18 + plan.length * 10.5 > BOTTOM) { doc.addPage(); y = 18; }
-  y = sectionTitle(doc, y, 'Action plan', r.failed ? `for the ${plural(r.failed, 'failed unit')} · re-inspect each after repair` : undefined);
+  const rowH = 10.4, half = Math.ceil(plan.length / 2), colW = (CW - 8) / 2;
+  if (y + 14 + half * rowH > BOTTOM) { doc.addPage(); y = 18; }
+  y = sectionTitle(doc, y, 'Action plan', plan.length ? 'Re-inspect each unit after repair' : undefined);
   if (!plan.length) {
     doc.setFillColor(232, 248, 238); doc.roundedRect(MX, y, CW, 11, 2.4, 2.4, 'F');
     text(doc, 'Every inspected unit is fit for use. No action needed.', MX + 5, y + 7, { size: 9.5, bold: true, color: GREEN });
-    y += 15;
-  } else {
-    const rowH = 10.5;
-    doc.setFillColor(...PANEL); doc.roundedRect(MX, y, CW, plan.length * rowH + 3, 2.4, 2.4, 'F');
-    plan.forEach((a, i) => {
-      const ry = y + 1.5 + i * rowH;
-      const urgent = a.need === 'new_unit';
-      const c = urgent ? RED : AMBER, soft = urgent ? RED_SOFT : AMBER_SOFT;
-      const qty = a.need === 'belts' ? a.belts : a.units;
-      doc.setFillColor(...soft); doc.roundedRect(MX + 3, ry + 1.6, 12, 7, 2, 2, 'F');
-      text(doc, String(qty), MX + 9, ry + 6.6, { size: 10.5, bold: true, color: c, align: 'center' });
-      const what = a.label;
-      text(doc, what, MX + 19, ry + 5.2, { size: 9.6, bold: true, color: urgent ? RED : INK });
-      const on = Object.entries(a.byType).map(([type, n]) => plural(n!, TYPE_SHORT[type as EquipmentType][0], TYPE_SHORT[type as EquipmentType][1])).join(', ') + (a.need === 'belts' ? ` · ${plural(a.belts, 'belt')} in all` : '');
-      text(doc, on, MX + 19, ry + 9, { size: 7.8, color: MUTED });
-      if (i < plan.length - 1) { doc.setDrawColor(...RULE); doc.setLineWidth(0.2); doc.line(MX + 19, ry + rowH + 0.2, MX + CW - 4, ry + rowH + 0.2); }
-    });
-    y += plan.length * rowH + 7;
+    return y + 16;
   }
+  plan.forEach((a, i) => {
+    const col = i < half ? 0 : 1, row = col ? i - half : i;
+    const x = MX + col * (colW + 8), ry = y + row * rowH;
+    const [pri, pc, ps] = PRIORITY[a.need] ?? ['HIGH', AMBER, AMBER_SOFT];
+    const qty = a.need === 'belts' ? a.belts : a.units;
+    text(doc, String(qty), x + 8, ry + 6.4, { size: 12, heavy: true, color: a.need === 'new_unit' ? RED : INK, align: 'right' });
+    text(doc, a.label, x + 11.5, ry + 4.6, { size: 8.8, bold: true, color: a.need === 'new_unit' ? RED : INK });
+    const on = Object.entries(a.byType).map(([type, n]) => plural(n!, TYPE_SHORT[type as EquipmentType][0], TYPE_SHORT[type as EquipmentType][1])).join(', ');
+    text(doc, on, x + 11.5, ry + 8.2, { size: 6.9, color: MUTED });
+    font(doc, 'heavy'); doc.setFontSize(5.6); const lw = doc.getTextWidth(pri) + pri.length * 0.25 + 4;
+    doc.setFillColor(...ps); doc.roundedRect(x + colW - lw, ry + 2.6, lw, 4.2, 2.1, 2.1, 'F');
+    caps(doc, pri, x + colW - lw / 2, ry + 5.6, 5.6, pc, 'center');
+    doc.setDrawColor(...RULE); doc.setLineWidth(0.2); doc.line(x, ry + rowH, x + colW, ry + rowH);
+  });
+  y += half * rowH + 5;
   if (r.airFilled) {
-    if (y + 12 > BOTTOM) { doc.addPage(); y = 18; }
-    doc.setFillColor(...TEAL_SOFT); doc.roundedRect(MX, y, CW, 10, 2.4, 2.4, 'F');
-    doc.setFillColor(...TEAL); doc.circle(MX + 5, y + 5, 1.8, 'F');
-    text(doc, 'Work done on site:', MX + 9, y + 6.3, { size: 8.8, bold: true, color: TEAL });
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.8); const lw = doc.getTextWidth('Work done on site:');
-    text(doc, `tyre air filled to optimum range on ${r.airFilled === 1 ? 'the Vissco wheelchair' : `all ${r.airFilled} Vissco wheelchairs`}.`, MX + 10.5 + lw, y + 6.3, { size: 8.8, color: INK });
-    y += 14;
+    if (y + 8 > BOTTOM) { doc.addPage(); y = 18; }
+    doc.setFillColor(...TEAL); doc.circle(MX + 1.3, y - 0.9, 1.1, 'F');
+    text(doc, 'Work done on site:', MX + 4, y, { size: 8.4, bold: true, color: TEAL });
+    font(doc, 'bold'); doc.setFontSize(8.4); const lw = doc.getTextWidth('Work done on site:');
+    text(doc, `tyre air filled to optimum range on ${r.airFilled === 1 ? 'the Vissco wheelchair' : `all ${r.airFilled} Vissco wheelchairs`}.`, MX + 5.5 + lw, y, { size: 8.4, color: INK });
+    y += 7;
   }
   return y;
 }
@@ -303,10 +312,10 @@ function trainingAction(doc: jsPDF, y: number) {
   const h = 12 + lines.length * 5.6;
   if (y + h + 6 + 34 > BOTTOM) { doc.addPage(); y = 18; } // keep it with the sign-off
   y += 8;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
+  font(doc, 'bold'); doc.setFontSize(10.5);
   lines.forEach((l, i) => {
     const ly = y + i * 5.6;
-    doc.setFillColor(254, 240, 138); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.rect(MX - 0.8, ly - 3.9, doc.getTextWidth(l) + 1.6, 5.1, 'F');
+    doc.setFillColor(253, 230, 138); font(doc, 'bold'); doc.setFontSize(10.5); doc.rect(MX - 0.8, ly - 3.9, doc.getTextWidth(l) + 1.6, 5.1, 'F');
     text(doc, l, MX, ly, { size: 10.5, bold: true, color: INK });
   });
   return y + lines.length * 5.6 + 2;
@@ -329,22 +338,27 @@ function signOff(doc: jsPDF, r: SiteReport, y: number) {
 
 export function siteReportPdf(r: SiteReport, period: string, img: ReportImages = { types: {} }, comment?: string): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  FONT = 'helvetica';
+  if (img.fonts) {
+    for (const [style, b64] of [['normal', img.fonts.regular], ['bold', img.fonts.bold], ['heavy', img.fonts.heavy]] as const) {
+      doc.addFileToVFS(`Manrope-${style}.ttf`, b64); doc.addFont(`Manrope-${style}.ttf`, 'Manrope', style);
+    }
+    FONT = 'Manrope';
+  }
   doc.setProperties({ title: `Equipment Inspection Report — ${r.site}, ${r.city}`, author: 'Think Healthcare and Safety', creator: 'Think Inspect' });
   const pct = r.inspected ? Math.round((r.passed / r.inspected) * 100) : null;
   header(doc, r, period, pct);
-  let y = infoCards(doc, r, HEAD_H + 7);
-  y = glance(doc, r, y + 3);
+  let y = facts(doc, r, HEAD_H + 4);
+  y = kpis(doc, r, y);
   y = typeCards(doc, r, y + 2, img);
   y = actionPlan(doc, r, y);
   if (comment) {
-    const lines = wrap(doc, comment, CW - 34, 8.8);
-    const h = 6 + lines.length * 4;
-    if (y + h + 2 > BOTTOM) { doc.addPage(); y = 18; }
-    doc.setFillColor(...AMBER_SOFT); doc.roundedRect(MX, y, CW, h, 2.4, 2.4, 'F');
-    doc.setFillColor(...AMBER); doc.circle(MX + 5, y + 5, 1.8, 'F');
-    text(doc, 'Comment:', MX + 9, y + 6.3, { size: 8.8, bold: true, color: AMBER });
-    text(doc, lines, MX + 27, y + 6.3, { size: 8.8, color: INK });
-    y += h + 4;
+    const lines = wrap(doc, comment, CW - 24, 8.4);
+    if (y + lines.length * 4 + 4 > BOTTOM) { doc.addPage(); y = 18; }
+    doc.setFillColor(...AMBER); doc.circle(MX + 1.3, y - 0.9, 1.1, 'F');
+    text(doc, 'Comment:', MX + 4, y, { size: 8.4, bold: true, color: AMBER });
+    text(doc, lines, MX + 20, y, { size: 8.4, color: INK });
+    y += lines.length * 4 + 4;
   }
 
   if (r.failedRows.length) {

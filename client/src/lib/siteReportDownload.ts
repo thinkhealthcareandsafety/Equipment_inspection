@@ -38,6 +38,12 @@ export async function downloadSiteReport(building: Building): Promise<void> {
   if (!r.inspected) throw new Error(`Nothing inspected at ${building.name} yet this quarter`);
 
   const img: ReportImages = { types: {}, products: {} };
+  const ttf = async (w: number) => {
+    const b = new Uint8Array(await (await fetch(`/fonts/Manrope-${w}.ttf`)).arrayBuffer());
+    let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  try { const [regular, bold, heavy] = await Promise.all([ttf(500), ttf(700), ttf(800)]); img.fonts = { regular, bold, heavy }; } catch { /* falls back to Helvetica */ }
   const keys = [...new Set([...r.failedRows.flatMap((u) => u.photoKeys), ...r.byType.flatMap((t) => t.photoKeys)])];
   await Promise.all([
     ...TYPES.map(async (type) => { const d = await asJpeg(`/equipment/photo-${type}.jpg`); if (d) img.types[type] = d; }),
