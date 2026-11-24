@@ -1,5 +1,5 @@
 /** Builds and downloads a site's Equipment Inspection Report for the current quarter, from the data on this device. */
-import { AIR_NOT_FILLED, markAirNotFilled, buildSiteReport, DEFAULT_TEMPLATES, quarterLabel, quarterOf, todayISO, type Building, type EquipmentType } from '@think/shared';
+import { inspectionMonths, AIR_NOT_FILLED, markAirNotFilled, buildSiteReport, DEFAULT_TEMPLATES, quarterOf, todayISO, type Building, type EquipmentType } from '@think/shared';
 import { db } from './db.ts';
 import { productPhotoUrlByKey } from './products.ts';
 import { siteReportPdf, type ReportImages } from './siteReportPdf.ts';
@@ -54,5 +54,5 @@ export async function downloadSiteReport(building: Building): Promise<void> {
       if (d) img.products![k] = d;
     }),
   ]);
-  siteReportPdf(r, quarterLabel(q), img, COMMENTS[building.name]).save(`${building.city} - ${building.name} - Equipment Inspection Report.pdf`);
+  siteReportPdf(r, inspectionMonths(r.dates), img, COMMENTS[building.name]).save(`${building.city} - ${building.name} - Equipment Inspection Report.pdf`);
 }

@@ -85,6 +85,16 @@ export interface SiteReport {
   actionPlan: ActionLine[];
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** The month(s) a site was inspected, for report and certificate headings: "November 2026", or "October – November 2026". */
+export function inspectionMonths(dates: string[]): string {
+  if (!dates.length) return '';
+  const label = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+  const a = label(dates[0]), b = label(dates[dates.length - 1]);
+  if (a === b) return a;
+  return dates[0].slice(0, 4) === dates[dates.length - 1].slice(0, 4) ? `${a.split(' ')[0]} – ${b}` : `${a} – ${b}`;
+}
+
 /** Sites where tyre air was NOT filled on the visit (Sumit, 23 Nov 2026). Their Vissco wheelchairs get "Fill air in tyres" as an action instead. */
 export const AIR_NOT_FILLED = ['NKP'];
 

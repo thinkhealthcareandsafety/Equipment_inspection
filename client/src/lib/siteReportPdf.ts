@@ -112,7 +112,7 @@ function header(doc: jsPDF, r: SiteReport, period: string, pct: number | null) {
   caps(doc, 'HEALTHCARE & SAFETY', MX + 14.4 + ww, 11.9, 6.2, [148, 163, 184]);
 
   // Title block.
-  caps(doc, 'QUARTERLY SAFETY AUDIT', MX, 21.4, 6.4, [45, 212, 175]);
+  caps(doc, 'EQUIPMENT SAFETY AUDIT', MX, 21.4, 6.4, [45, 212, 175]);
   text(doc, 'Equipment Inspection Report', MX, 30, { size: 22, heavy: true, color: [255, 255, 255] });
   text(doc, r.site, MX, 37.4, { size: 12.5, bold: true, color: [241, 245, 249] });
   font(doc, 'bold'); doc.setFontSize(12.5); const sw = doc.getTextWidth(r.site);
