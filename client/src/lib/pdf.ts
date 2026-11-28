@@ -345,12 +345,7 @@ function drawAppendix(doc: jsPDF, insp: Inspection, ctx: PackContext) {
       if (col === 1) { y += rowH; rowH = 0; col = 0; } else col = 1;
     }
   }
-  doc.addPage();
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...INK); doc.text('Change History (Audit Trail)', MX, 20);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
-  doc.text(`Inspection ${insp.id} · ${insp.events.length} recorded change(s)`, MX, 25);
-  table(doc, 30, [{ title: 'When', w: 34 }, { title: 'By', w: 34 }, { title: 'Change', w: CW - 68 }],
-    insp.events.map((e) => [formatDateTime(e.at), e.byName + (e.offline ? ' (offline)' : ''), describeEvent(e)]));
+  // The change history stays in the app; the PDF goes to clients, so it is not printed (Sagar, 28 Nov 2026).
 }
 
 export function describeEvent(e: Inspection['events'][number]): string {
