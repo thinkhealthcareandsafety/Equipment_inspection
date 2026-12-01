@@ -10,3 +10,4 @@ export * from './people.ts';
 export * from './floors.ts';
 export * from './products.ts';
 export * from './siteReport.ts';
+export * from './contracts.ts';
