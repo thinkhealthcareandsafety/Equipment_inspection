@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Bell, Building2, CalendarDays, ChartColumn, ChevronRight, ClipboardCheck, Cloud, CloudOff, Ellipsis, LayoutDashboard, LogOut, RefreshCw, Search, Settings, Users,
+  Bell, Building2, CalendarDays, ChartColumn, ChevronRight, ClipboardCheck, Cloud, CloudOff, Ellipsis, LayoutDashboard, LogOut, RefreshCw, Search, Settings, Users, Receipt,
 } from 'lucide-react';
 import { FindSheet } from './FindSheet.tsx';
 import { formatDateTime, isMine } from '@think/shared';
@@ -47,6 +47,7 @@ export function Shell() {
     { to: '/sites', label: 'Sites', icon: <Building2 className="h-5 w-5" />, show: true },
     { to: '/schedule', label: 'Schedule', icon: <CalendarDays className="h-5 w-5" />, show: true },
     { to: '/reports', label: 'Reports', icon: <ChartColumn className="h-5 w-5" />, show: true },
+    { to: '/billing', label: 'Billing', icon: <Receipt className="h-5 w-5" />, show: can.admin(user.role) },
     { to: '/inspections', label: 'Inspections', icon: <ClipboardCheck className="h-5 w-5" />, show: can.review(user.role), badge: reviewCount },
     { to: '/inspections', label: 'My inspections', icon: <ClipboardCheck className="h-5 w-5" />, show: user.role === 'inspector', badge: myDrafts },
     { to: '/team', label: 'Team', icon: <Users className="h-5 w-5" />, show: can.team(user.role) },

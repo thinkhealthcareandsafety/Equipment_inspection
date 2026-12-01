@@ -2,5 +2,11 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "node scripts/build-vercel.mjs"
+  "buildCommand": "node scripts/build-vercel.mjs",
+  "crons": [
+    {
+      "path": "/api/cron/billing-sync",
+      "schedule": "30 0 * * *"
+    }
+  ]
 }
