@@ -17,7 +17,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Badge, Button, Card, Chip, cx, Empty, PageHeader, useToast } from '../components/ui.tsx';
 
 interface Quarter {
-  key: string; label: string; amount: number; stage: Stage; stageLabel: string; next: string;
+  key: string; label: string; amount: number; stage: Stage; wccSentOn?: string | null; wccSignedOn?: string | null; stageLabel: string; next: string;
   alert: { level: 'ok' | 'warn' | 'late'; text: string } | null; unitsInspected: number; unitsTotal: number;
   invoice: { id: string; number: string; date: string; status: string; total: number; balance: number } | null; invoiceMismatch: string | null;
 }
@@ -40,6 +40,8 @@ export function Billing() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<Filter>('this');
   const [mail, setMail] = useState(false);
+  const [view, setView] = useState<'tracker' | 'contracts'>(() => (localStorage.getItem('think.billing.view') === 'contracts' ? 'contracts' : 'tracker'));
+  const choose = (v: 'tracker' | 'contracts') => { setView(v); try { localStorage.setItem('think.billing.view', v); } catch { /* private */ } };
   useEffect(() => { api<{ enabled: boolean }>('/billing/mail').then((m) => setMail(m.enabled)).catch(() => {}); }, []);
   const load = () => api<Overview>('/billing').then(setData).catch((e) => setError((e as Error).message));
   useEffect(() => { void load(); }, []);
@@ -74,6 +76,15 @@ export function Billing() {
         </Empty>
       )}
       {data && data.contracts.length > 0 && (
+        <div className="flex rounded-full bg-black/[.06] p-[3px] w-fit" role="group" aria-label="View">
+          {([['tracker', 'Progress tracker'], ['contracts', 'Contracts & quarters']] as const).map(([v, l]) => (
+            <button key={v} type="button" onClick={() => choose(v)} aria-pressed={view === v} data-view={v}
+              className={cx('h-9 rounded-full px-4 text-[14.5px] font-semibold transition', view === v ? 'bg-white text-slate-900 shadow-[0_1px_3px_rgb(0_0_0/0.12)]' : 'text-slate-600')}>{l}</button>
+          ))}
+        </div>
+      )}
+      {data && data.contracts.length > 0 && view === 'tracker' && <Tracker data={data} mail={mail} onDone={() => void load()} />}
+      {data && data.contracts.length > 0 && view === 'contracts' && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Card className="p-4"><div className="text-2xl font-bold">{counts.billed}/{counts.total}</div><div className="text-sm text-slate-500">sites invoiced this quarter</div></Card>
@@ -235,3 +246,125 @@ export function QuarterActions({ c, q, mail, onDone }: { c: Contract; q: Quarter
     </div>
   );
 }
+
+// ---------------- tracker: every site × every step for one quarter ----------------
+const ZOHO = 'https://books.zoho.in/app/60016330017#';
+type StepState = 'done' | 'todo' | 'late' | 'na';
+interface StepCell { state: StepState; label?: string; onClick?: () => void; title?: string }
+
+function Cell({ c }: { c: StepCell }) {
+  const base = 'inline-grid h-8 min-w-8 place-items-center rounded-full px-2 text-[12px] font-bold transition';
+  if (c.state === 'done') return <button type="button" title={c.title} onClick={c.onClick} disabled={!c.onClick}
+    className={cx(base, 'bg-emerald-100 text-emerald-700', c.onClick && 'hover:bg-emerald-200 hover:ring-2 hover:ring-emerald-300')}>{c.label ?? '✓'}</button>;
+  if (c.state === 'late') return <button type="button" title={c.title} onClick={c.onClick} disabled={!c.onClick} className={cx(base, 'bg-red-100 text-red-700 hover:bg-red-200')}>{c.label ?? '!'}</button>;
+  if (c.state === 'na') return <span className="mx-auto block text-center text-slate-300">–</span>;
+  return c.onClick
+    ? <button type="button" title={c.title} onClick={c.onClick} className={cx(base, 'border border-dashed border-brand-400 bg-white text-brand-700 hover:bg-brand-50')}>{c.label ?? '+'}</button>
+    : <span className={cx(base, 'bg-slate-100 text-slate-400')}>·</span>;
+}
+
+const STEP_HEAD = ['Visit', 'Inspected', 'Report', 'WCC', 'Sent', 'Signed WCC', 'Invoice', 'Submitted', 'Paid'];
+
+export function Tracker({ data, mail, onDone }: { data: Overview; mail: boolean; onDone: () => void }) {
+  const toast = useToast();
+  const dialogs = useDialogs();
+  const keys = [...new Set(data.contracts.flatMap((c) => c.quarters.map((q) => q.key)))].sort();
+  const now = quarterOf().key;
+  const [qk, setQk] = useState(keys.includes(now) ? now : keys[0]);
+  const [busy, setBusy] = useState('');
+  const visits = useLiveQuery(() => db.visits.toArray(), []) ?? [];
+  const today = todayISO();
+  const run = async (id: string, fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(id); try { await fn(); if (ok) toast(ok); onDone(); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
+  };
+  const pick = (c: Contract, q: QuarterWithDocs) => {
+    const input = document.createElement('input'); input.type = 'file'; input.accept = 'application/pdf,image/*';
+    input.onchange = () => { const f = input.files?.[0]; if (f) void run(c.id, () => upload(c, q, 'wcc_signed', f, f.name), `Signed WCC saved for ${c.site?.name}`); };
+    input.click();
+  };
+  const bundle = (c: Contract, q: QuarterWithDocs) => run(c.id, async () => {
+    const r = await fetch(`/api/billing/${c.id}/${q.key}/bundle`, { headers: authHeaders() });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'Could not put the documents together');
+    window.open(URL.createObjectURL(await r.blob()), '_blank');
+  });
+
+  const rows = data.contracts.filter((c) => c.site).map((c) => ({ c, q: c.quarters.find((x) => x.key === qk) as QuarterWithDocs | undefined }))
+    .filter((r): r is { c: Contract; q: QuarterWithDocs } => !!r.q)
+    .sort((a, b) => (a.c.site!.city + a.c.site!.name).localeCompare(b.c.site!.city + b.c.site!.name));
+
+  const cells = (c: Contract, q: QuarterWithDocs): StepCell[] => {
+    const v = visits.filter((x) => x.buildingId === c.site!.id && x.status === 'planned' && x.date >= q.from && x.date <= q.to).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const inspected = q.unitsTotal > 0 && q.unitsInspected >= q.unitsTotal;
+    const invoiced = !!q.invoice;
+    const sent = !!q.wccSentOn || !!q.docs.signed;
+    const submitted = q.stage === 'invoice_submitted' || q.stage === 'paid';
+    return [
+      inspected || q.unitsInspected > 0 ? { state: 'done', label: '✓', title: 'Visited' }
+        : v ? { state: 'done', label: shortDate(v.date), title: `Visit planned ${formatDate(v.date)}` }
+          : { state: q.to < today ? 'late' : 'todo', title: 'No visit planned' },
+      inspected ? { state: 'done', title: `${q.unitsInspected}/${q.unitsTotal} units` } : q.unitsInspected ? { state: 'todo', label: `${q.unitsInspected}/${q.unitsTotal}` } : { state: 'todo' },
+      q.docs.report ? { state: 'done', title: 'Open the report', onClick: () => void openDoc(q.docs.report!.id) } : inspected && !q.docs.signed ? { state: 'todo', label: 'Make', title: 'Make report & WCC', onClick: () => void run(c.id, () => makeDocs(c, q), 'Report and WCC ready') } : { state: 'todo' },
+      q.docs.wcc ? { state: 'done', label: q.wccNo?.split('/').pop() ?? '✓', title: `Open WCC ${q.wccNo ?? ''}`, onClick: () => void openDoc(q.docs.wcc!.id) } : { state: 'todo' },
+      sent ? { state: 'done', label: q.wccSentOn ? shortDate(q.wccSentOn) : '✓', title: q.wccSentTo ? `Sent to ${q.wccSentTo}` : 'Sent' }
+        : q.docs.wcc ? { state: 'todo', label: mail ? 'Send' : 'Mark', title: mail ? 'Email the WCC to the SPOC' : 'Mark as sent', onClick: async () => {
+          const to = await dialogs.prompt(mail ? `Email the WCC for ${c.site!.name} to (SPOC email):` : 'Sent to (email or name):', { confirmLabel: mail ? 'Send' : 'Mark as sent' });
+          if (to) void run(c.id, () => api(`/billing/${c.id}/${q.key}/sent`, { method: 'POST', json: mail ? { email: true, to, cc: 'thinkhealthcareandsafety@gmail.com' } : { to } }), mail ? 'WCC emailed' : 'Marked as sent');
+        } } : { state: 'todo' },
+      q.docs.signed ? { state: 'done', title: 'Open the signed WCC', onClick: () => void openDoc(q.docs.signed!.id) }
+        : q.docs.wcc ? { state: q.alert?.level === 'late' && q.stage === 'wcc_sent' ? 'late' : 'todo', label: 'Upload', title: 'Upload the signed WCC the client sent back', onClick: () => pick(c, q) } : { state: 'todo' },
+      invoiced ? { state: 'done', label: q.invoice!.number.split('-').pop(), title: `Open invoice ${q.invoice!.number} in Zoho`, onClick: () => window.open(`${ZOHO}/invoices/${q.invoice!.id}`, '_blank') }
+        : q.docs.signed ? { state: 'todo', label: 'Create', title: 'Create the draft invoice in Zoho', onClick: async () => {
+          if (await dialogs.confirm(<>Create a <b>draft</b> invoice in Zoho for {c.site!.name}, {q.label}: ₹{q.amount.toLocaleString('en-IN')} + GST?</>, { confirmLabel: 'Create draft invoice' }))
+            void run(c.id, () => api(`/billing/${c.id}/${q.key}/invoice`, { method: 'POST', json: { inspectionDate: q.lastInspected ?? today } }), 'Draft invoice created in Zoho');
+        } } : { state: 'todo' },
+      submitted ? { state: 'done' } : invoiced ? { state: q.alert?.level === 'late' ? 'late' : 'todo', label: q.alert?.text.match(/\d+/)?.[0] ? `${q.alert.text.match(/\d+/)![0]}d` : undefined, title: q.alert?.text } : { state: 'todo' },
+      q.stage === 'paid' ? { state: 'done' } : { state: 'todo' },
+    ];
+  };
+
+  const summary = STEP_HEAD.map((_, i) => rows.filter((r) => cells(r.c, r.q)[i].state === 'done').length);
+  return (
+    <div className="space-y-3" data-tracker>
+      <div className="flex flex-wrap items-center gap-2">
+        {keys.map((k) => { const q = data.contracts.flatMap((c) => c.quarters).find((x) => x.key === k)!; return <Chip key={k} active={qk === k} onClick={() => setQk(k)}>{q.label}{k === now ? ' · now' : ''}</Chip>; })}
+      </div>
+      <Card className="overflow-x-auto p-0">
+        <table className="w-full min-w-[980px] border-collapse text-[14px]">
+          <thead>
+            <tr className="border-b bg-slate-50 text-left text-[12px] uppercase tracking-wide text-slate-500">
+              <th className="sticky left-0 z-10 bg-slate-50 px-4 py-3">Site</th>
+              {STEP_HEAD.map((h, i) => <th key={h} className="px-2 py-3 text-center">{h}<div className="mt-0.5 text-[11px] font-semibold normal-case text-slate-400">{summary[i]}/{rows.length}</div></th>)}
+              <th className="px-3 py-3">Open</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ c, q }) => (
+              <tr key={c.id} className={cx('border-b last:border-0', busy === c.id && 'opacity-50')} data-row={c.site!.name}>
+                <td className="sticky left-0 z-10 bg-white px-4 py-3">
+                  <Link to={`/sites/${c.site!.id}`} className="font-semibold hover:underline">{c.site!.name}</Link>
+                  <div className="text-[12px] text-slate-500">{c.site!.city} · {inr(q.amount)}</div>
+                </td>
+                {cells(c, q).map((cell, i) => <td key={i} className="px-1 py-3 text-center"><Cell c={cell} /></td>)}
+                <td className="px-3 py-3">
+                  <div className="flex flex-col gap-0.5 text-[12.5px] font-semibold">
+                    <a className="text-brand-700 hover:underline" href={`${ZOHO}/salesorders/${c.id}`} target="_blank" rel="noreferrer">PI ↗</a>
+                    {q.invoice && <a className="text-brand-700 hover:underline" href={`${ZOHO}/invoices/${q.invoice.id}`} target="_blank" rel="noreferrer">Invoice ↗</a>}
+                    {(q.invoice || q.docs.wcc) && <button type="button" className="text-left text-brand-700 hover:underline" onClick={() => void bundle(c, q)}>One PDF</button>}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-slate-500">
+        <span><span className="mr-1 inline-block h-3 w-3 rounded-full bg-emerald-200 align-middle" />Done – tap to open</span>
+        <span><span className="mr-1 inline-block h-3 w-3 rounded-full border border-dashed border-brand-400 align-middle" />Your next step – tap to do it</span>
+        <span><span className="mr-1 inline-block h-3 w-3 rounded-full bg-red-200 align-middle" />Late</span>
+        <span>Numbers: WCC no. · invoice no. · days left to submit</span>
+      </div>
+    </div>
+  );
+}
+
+const shortDate = (iso: string) => `${Number(iso.slice(8, 10))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(iso.slice(5, 7)) - 1]}`;

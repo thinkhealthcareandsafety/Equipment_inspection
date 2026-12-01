@@ -115,7 +115,8 @@ export async function billingOverview(db: Queryable, today = todayISO()) {
         key: q.quarter.key, label: quarterLabel(q.quarter), from: q.quarter.from, to: q.quarter.to, amount: q.amount,
         stage: st.stage, stageLabel: STAGE_LABELS[st.stage], next: st.next, alert: st.alert, unitsInspected: inspected, unitsTotal: total,
         invoice: inv, invoiceMismatch: inv && inv.total && Math.abs(inv.total - expected) > 2 ? `Invoice ₹${inv.total} but this quarter is ₹${expected}` : null,
-        lastInspected, wccNo: rec?.wcc_no ?? null, wccSentTo: rec?.wcc_sent_to ?? '',
+        lastInspected, wccNo: rec?.wcc_no ?? null, wccSentTo: rec?.wcc_sent_to ?? '', wccSentOn: rec?.wcc_sent_on ?? null,
+        wccSignedOn: rec?.wcc_signed_on ?? (doc('wcc_signed') ? doc('wcc_signed')!.created_at.slice(0, 10) : null),
         docs: { report: doc('site_report'), wcc: doc('wcc'), signed: doc('wcc_signed') },
       };
     });
