@@ -7,7 +7,7 @@ import {
   defaultEndDate, matchSite, parsePiLine, poKey, quarterOf, quarterLabel, quarterState, splitIntoQuarters, STAGE_LABELS, todayISO, type SiteRef,
 } from '@think/shared';
 import type { Queryable } from '../db.ts';
-import { attachToInvoice, books, booksPost, pages, zohoConfigured } from './zohoBooks.ts';
+import { attachToInvoice, books, booksPdf, booksPost, pages, zohoConfigured } from './zohoBooks.ts';
 
 /** The Zoho item(s) billed for equipment inspections ("Annual Inspection JLL"). More can be added in env, comma-separated. */
 const ITEM_IDS = (process.env.ZOHO_INSPECTION_ITEM_IDS ?? '982417000019052645').split(',').map((s) => s.trim()).filter(Boolean);
@@ -238,4 +238,42 @@ export async function sendWccMail(db: Queryable, contractId: string, qk: string,
     attachments: files.map((f) => ({ filename: f.file_name, content: Buffer.from(f.data), contentType: f.mime })),
   });
   await markWccSent(db, contractId, qk, to);
+}
+
+/**
+ * Everything the client got for one site-quarter as ONE PDF (Sumit, 1 Dec 2026): the Zoho invoice, the PO, the signed
+ * WCC (else the WCC) and the inspection report, in that order. A photographed PO becomes an A4 page.
+ */
+export async function quarterBundle(db: Queryable, contractId: string, qk: string): Promise<{ pdf: Uint8Array; name: string; parts: string[] }> {
+  const { PDFDocument } = await import('pdf-lib');
+  const c = await contractById(db, contractId);
+  const site = c.building_override ?? c.building_id;
+  const b = site ? (await db.query<{ name: string; city: string }>(`SELECT name, city FROM buildings WHERE id = $1`, [site])).rows[0] : null;
+  const row = (await billingOverview(db)).contracts.find((x) => x.id === contractId)?.quarters.find((q) => q.key === qk);
+  const out = await PDFDocument.create();
+  const parts: string[] = [];
+  const addPdf = async (label: string, bytes: Uint8Array) => {
+    const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    for (const p of await out.copyPages(src, src.getPageIndices())) out.addPage(p);
+    parts.push(label);
+  };
+  const addImage = async (label: string, bytes: Uint8Array, mime: string) => {
+    const img = mime.includes('png') ? await out.embedPng(bytes) : await out.embedJpg(bytes);
+    const page = out.addPage([595.28, 841.89]); const m = 28;
+    const k = Math.min((595.28 - 2 * m) / img.width, (841.89 - 2 * m) / img.height);
+    page.drawImage(img, { x: (595.28 - img.width * k) / 2, y: (841.89 - img.height * k) / 2, width: img.width * k, height: img.height * k });
+    parts.push(label);
+  };
+  const addFile = async (label: string, f: { mime: string; data: Uint8Array } | undefined) => {
+    if (!f?.data) return;
+    try { if (f.mime === 'application/pdf') await addPdf(label, f.data); else if (/image\/(png|jpe?g)/.test(f.mime)) await addImage(label, f.data, f.mime); } catch { /* a broken file is skipped */ }
+  };
+  if (row?.invoice?.id && zohoConfigured()) { try { await addPdf('Invoice', await booksPdf(`/invoices/${row.invoice.id}`)); } catch { /* invoice PDF unavailable */ } }
+  const doc = async (sql: string, params: unknown[]) => (await db.query<{ mime: string; data: Uint8Array }>(sql, params)).rows[0];
+  await addFile('PO', await doc(`SELECT mime, data FROM documents WHERE building_id = $1 AND kind = 'purchase_order' AND NOT deleted AND data IS NOT NULL ORDER BY created_at DESC LIMIT 1`, [site]));
+  const signed = await doc(`SELECT mime, data FROM documents WHERE contract_id = $1 AND quarter_key = $2 AND kind = 'wcc_signed' AND NOT deleted ORDER BY created_at DESC LIMIT 1`, [contractId, qk]);
+  await addFile(signed ? 'Signed WCC' : 'WCC', signed ?? await doc(`SELECT mime, data FROM documents WHERE contract_id = $1 AND quarter_key = $2 AND kind = 'wcc' AND NOT deleted ORDER BY created_at DESC LIMIT 1`, [contractId, qk]));
+  await addFile('Report', await doc(`SELECT mime, data FROM documents WHERE contract_id = $1 AND quarter_key = $2 AND kind = 'site_report' AND NOT deleted ORDER BY created_at DESC LIMIT 1`, [contractId, qk]));
+  if (!parts.length) throw new Error('Nothing to put together yet for this quarter');
+  return { pdf: await out.save(), name: `${b?.city ?? ''} - ${b?.name ?? c.location_name} - ${row?.label.split(' · ')[1] ?? qk} - All documents.pdf`, parts };
 }

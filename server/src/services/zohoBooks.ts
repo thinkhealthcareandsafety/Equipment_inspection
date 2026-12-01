@@ -64,3 +64,11 @@ export async function attachToInvoice(invoiceId: string, fileName: string, mime:
   const j = (await res.json()) as { code?: number; message?: string };
   if (!res.ok || (j.code !== undefined && j.code !== 0)) throw new Error(`Zoho attachment ${fileName}: ${j.message ?? res.status}`);
 }
+
+/** A Books document as PDF bytes, e.g. booksPdf('/invoices/123'). */
+export async function booksPdf(path: string): Promise<Uint8Array> {
+  const q = new URLSearchParams({ organization_id: process.env.ZOHO_BOOKS_ORG_ID ?? '', accept: 'pdf' });
+  const res = await fetch(`${API}${path}?${q}`, { headers: { Authorization: `Zoho-oauthtoken ${await accessToken()}` } });
+  if (!res.ok) throw new Error(`Zoho Books PDF ${path}: ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}

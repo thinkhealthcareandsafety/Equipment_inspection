@@ -7,8 +7,9 @@ import { calendarUrl } from '../services/calendarFeed.ts';
 import { codeMatches, requireAuth, requireRole, scope, teamUser } from '../lib/auth.ts';
 import { commitInventory, previewInventory } from '../services/inventory.ts';
 import { runReminders } from '../services/reminders.ts';
-import { billingOverview, createQuarterInvoice, markWccSent, saveQuarterDoc, sendWccMail, syncContracts, wccNumber } from '../services/billing.ts';
+import { billingOverview, createQuarterInvoice, markWccSent, quarterBundle, saveQuarterDoc, sendWccMail, syncContracts, wccNumber } from '../services/billing.ts';
 import { STAMP_PNG_BASE64 } from '../assets/stamp.ts';
+import { collectSignedWccs } from '../services/signedWcc.ts';
 import { config } from '../config.ts';
 import { quarterFromKey } from '@think/shared';
 
@@ -47,6 +48,9 @@ api.post('/billing/sync', async (_req, res) => {
 const fail = (res: import('express').Response, e: unknown, code = 400) => res.status(code).json({ error: (e as Error).message });
 /** The company stamp with the authorised signature, for the WCC (signed-in users only). */
 api.get('/billing/stamp', (_req, res) => { res.setHeader('Content-Type', 'image/png'); res.setHeader('Cache-Control', 'private, max-age=86400'); res.end(Buffer.from(STAMP_PNG_BASE64, 'base64')); });
+api.post('/billing/check-signed', async (_req, res) => {
+  try { res.json(await collectSignedWccs(await getDb())); } catch (e) { fail(res, e, 502); }
+});
 api.get('/billing/mail', (_req, res) => res.json({ enabled: !!config.smtpUrl, from: config.mailFrom }));
 api.post('/billing/:cid/:qk/wcc-number', async (req, res) => {
   try {
@@ -68,6 +72,15 @@ api.post('/billing/:cid/:qk/sent', async (req, res) => {
     if (req.body?.email) await sendWccMail(await getDb(), req.params.cid, req.params.qk, to, String(req.body?.cc ?? ''));
     else await markWccSent(await getDb(), req.params.cid, req.params.qk, to);
     res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+api.get('/billing/:cid/:qk/bundle', async (req, res) => {
+  try {
+    const b = await quarterBundle(await getDb(), req.params.cid, req.params.qk);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${b.name.replace(/[^\w.\- ]+/g, '_')}"`);
+    res.setHeader('X-Parts', b.parts.join(','));
+    res.end(Buffer.from(b.pdf));
   } catch (e) { fail(res, e); }
 });
 api.post('/billing/:cid/:qk/invoice', async (req, res) => {

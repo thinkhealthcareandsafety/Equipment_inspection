@@ -46,7 +46,11 @@ export function Billing() {
 
   const refresh = async () => {
     setBusy(true); setError('');
-    try { await api('/billing/sync', { method: 'POST' }); await load(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    try {
+      await api('/billing/sync', { method: 'POST' });
+      if (mail) await api('/billing/check-signed', { method: 'POST' }).catch(() => {});
+      await load();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
   const now = quarterOf().key;
@@ -212,6 +216,11 @@ export function QuarterActions({ c, q, mail, onDone }: { c: Contract; q: Quarter
   const docs = [q.docs.report && ['Report', q.docs.report], q.docs.wcc && ['WCC', q.docs.wcc], q.docs.signed && ['Signed WCC', q.docs.signed]].filter(Boolean) as [string, Doc][];
   return (
     <div className="mt-2 space-y-1.5">
+      {(docs.length > 0 || q.invoice) && <Button size="sm" variant="secondary" className="w-full" disabled={!!busy} onClick={() => void run('All', async () => {
+        const r = await fetch(`/api/billing/${c.id}/${q.key}/bundle`, { headers: authHeaders() });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'Could not put the documents together');
+        window.open(URL.createObjectURL(await r.blob()), '_blank');
+      })} data-bundle>{busy === 'All' ? 'Putting together…' : 'All documents (one PDF)'}</Button>}
       {docs.length > 0 && <div className="flex flex-wrap gap-x-3 text-xs">{docs.map(([l, d]) => <button key={l} className="font-semibold text-brand-700 hover:underline" onClick={() => openDoc(d.id).catch((e) => toast(e.message, 'err'))}>{l}</button>)}</div>}
       {site?.visit && site.visit.date >= q.from && site.visit.date <= q.to && <div className="text-xs text-slate-600">Visit {formatDate(site.visit.date)}{site.visit.inspector ? ` · ${site.visit.inspector}` : ''}</div>}
       {canPlan && site?.building && btn(site.visit && site.visit.date >= q.from && site.visit.date <= q.to ? 'Change visit' : 'Plan visit', () => setPlanning(true), q.stage === 'due' && q.from <= today)}
