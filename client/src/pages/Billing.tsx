@@ -273,6 +273,11 @@ export function Tracker({ data, mail, onDone }: { data: Overview; mail: boolean;
   const [qk, setQk] = useState(keys.includes(now) ? now : keys[0]);
   const [busy, setBusy] = useState('');
   const visits = useLiveQuery(() => db.visits.toArray(), []) ?? [];
+  // Site contacts (SPOC) and the PO papers kept on each site page.
+  const sites = useLiveQuery(async () => {
+    const [bs, docs] = await Promise.all([db.buildings.toArray(), db.documents.toArray()]);
+    return new Map(bs.map((b) => [b.id, { contacts: b.contacts ?? [], pos: docs.filter((d) => d.buildingId === b.id && !d.deleted && d.kind === 'purchase_order') }]));
+  }, []);
   const today = todayISO();
   const run = async (id: string, fn: () => Promise<unknown>, ok?: string) => {
     setBusy(id); try { await fn(); if (ok) toast(ok); onDone(); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
@@ -329,10 +334,11 @@ export function Tracker({ data, mail, onDone }: { data: Overview; mail: boolean;
         {keys.map((k) => { const q = data.contracts.flatMap((c) => c.quarters).find((x) => x.key === k)!; return <Chip key={k} active={qk === k} onClick={() => setQk(k)}>{q.label}{k === now ? ' · now' : ''}</Chip>; })}
       </div>
       <Card className="overflow-x-auto p-0">
-        <table className="w-full min-w-[980px] border-collapse text-[14px]">
+        <table className="w-full min-w-[1120px] border-collapse text-[14px]">
           <thead>
             <tr className="border-b bg-slate-50 text-left text-[12px] uppercase tracking-wide text-slate-500">
-              <th className="sticky left-0 z-10 bg-slate-50 px-4 py-3">Site</th>
+              <th className="sticky left-0 z-10 bg-slate-50 px-4 py-3">Site · SPOC</th>
+              <th className="px-3 py-3">PO</th>
               {STEP_HEAD.map((h, i) => <th key={h} className="px-2 py-3 text-center">{h}<div className="mt-0.5 text-[11px] font-semibold normal-case text-slate-400">{summary[i]}/{rows.length}</div></th>)}
               <th className="px-3 py-3">Open</th>
             </tr>
@@ -343,11 +349,29 @@ export function Tracker({ data, mail, onDone }: { data: Overview; mail: boolean;
                 <td className="sticky left-0 z-10 bg-white px-4 py-3">
                   <Link to={`/sites/${c.site!.id}`} className="font-semibold hover:underline">{c.site!.name}</Link>
                   <div className="text-[12px] text-slate-500">{c.site!.city} · {inr(q.amount)}</div>
+                  {(() => {
+                    const spoc = sites?.get(c.site!.id)?.contacts[0];
+                    return spoc
+                      ? <div className="mt-1 text-[12.5px]"><span className="font-semibold text-slate-700">{spoc.name}</span>{spoc.phone && <a href={`tel:${spoc.phone.replace(/\s+/g, '')}`} className="ml-1.5 text-brand-700 hover:underline">{spoc.phone}</a>}</div>
+                      : <Link to={`/sites/${c.site!.id}`} className="mt-1 block text-[12.5px] font-semibold text-amber-700 hover:underline">Add SPOC</Link>;
+                  })()}
+                </td>
+                <td className="px-3 py-3 text-[12.5px]">
+                  {(() => {
+                    const po = sites?.get(c.site!.id)?.pos[0];
+                    const number = c.poNumber && c.poNumber !== 'Verbal' ? c.poNumber : po?.number;
+                    if (!number && !po) return <Link to={`/sites/${c.site!.id}`} className="font-semibold text-red-700 hover:underline">{c.poNumber === 'Verbal' ? 'Verbal – no PO' : 'No PO'}</Link>;
+                    return <>
+                      <div className="max-w-[150px] break-words font-semibold text-slate-800">{number}</div>
+                      {po?.fileName ? <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => void openDoc(po.id).catch((e) => toast((e as Error).message, 'err'))}>View PO</button>
+                        : <Link to={`/sites/${c.site!.id}`} className="font-semibold text-amber-700 hover:underline">Add PO PDF</Link>}
+                    </>;
+                  })()}
                 </td>
                 {cells(c, q).map((cell, i) => <td key={i} className="px-1 py-3 text-center"><Cell c={cell} /></td>)}
                 <td className="px-3 py-3">
                   <div className="flex flex-col gap-0.5 text-[12.5px] font-semibold">
-                    <a className="text-brand-700 hover:underline" href={`${ZOHO}/salesorders/${c.id}`} target="_blank" rel="noreferrer">PI ↗</a>
+                    <a className="text-brand-700 hover:underline" href={`${ZOHO}/salesorders/${c.id}`} target="_blank" rel="noreferrer">PI {c.piNumber.split('-').pop()} ↗</a>
                     {q.invoice && <a className="text-brand-700 hover:underline" href={`${ZOHO}/invoices/${q.invoice.id}`} target="_blank" rel="noreferrer">Invoice ↗</a>}
                     {(q.invoice || q.docs.wcc) && <button type="button" className="text-left text-brand-700 hover:underline" onClick={() => void bundle(c, q)}>One PDF</button>}
                   </div>
