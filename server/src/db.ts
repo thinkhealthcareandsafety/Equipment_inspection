@@ -200,6 +200,16 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 CREATE INDEX IF NOT EXISTS documents_seq ON documents(seq);
 
+CREATE TABLE IF NOT EXISTS contracts (
+  id text PRIMARY KEY, number text NOT NULL, customer_id text NOT NULL DEFAULT '', customer_name text NOT NULL DEFAULT '',
+  building_id uuid, building_override uuid, location_name text NOT NULL DEFAULT '', city text NOT NULL DEFAULT '', tier int, total_equipments int,
+  po_number text NOT NULL DEFAULT '', po_date text, pi_date text, start_date text NOT NULL, end_date text NOT NULL,
+  basic_amount numeric NOT NULL DEFAULT 0, total_amount numeric NOT NULL DEFAULT 0, quantity numeric NOT NULL DEFAULT 1,
+  zoho_status text NOT NULL DEFAULT '', invoices jsonb NOT NULL DEFAULT '[]', synced_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS match_source text NOT NULL DEFAULT '';
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS warning text NOT NULL DEFAULT '';
+
 CREATE TABLE IF NOT EXISTS app_flags (
   key text PRIMARY KEY, value jsonb, at timestamptz NOT NULL DEFAULT now()
 );

@@ -7,6 +7,7 @@ import { calendarUrl } from '../services/calendarFeed.ts';
 import { codeMatches, requireAuth, requireRole, scope, teamUser } from '../lib/auth.ts';
 import { commitInventory, previewInventory } from '../services/inventory.ts';
 import { runReminders } from '../services/reminders.ts';
+import { billingOverview, syncContracts } from '../services/billing.ts';
 
 export const api = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -31,6 +32,14 @@ api.get('/product-photos', async (_req, res) => {
   const db = await getDb();
   const rows = (await db.query<{ key: string; label: string; updated_at: Date }>(`SELECT key, label, updated_at FROM product_photos ORDER BY key`)).rows;
   res.json(rows.map((r) => ({ key: r.key, label: r.label, v: new Date(r.updated_at).getTime() })));
+});
+
+// ---------- billing: contracts from Zoho PIs, four quarters each (services/billing.ts) ----------
+api.get('/billing', async (_req, res, next) => {
+  try { res.json(await billingOverview(await getDb())); } catch (e) { next(e); }
+});
+api.post('/billing/sync', async (_req, res) => {
+  try { res.json(await syncContracts(await getDb())); } catch (e) { res.status(502).json({ error: (e as Error).message }); }
 });
 
 /** The calendar feed link (see services/calendarFeed.ts). */

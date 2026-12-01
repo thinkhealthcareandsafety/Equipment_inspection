@@ -5,6 +5,7 @@ import { config } from './config.ts';
 import { api } from './routes/api.ts';
 import { sync } from './routes/sync.ts';
 import { runReminders } from './services/reminders.ts';
+import { syncContracts } from './services/billing.ts';
 import { calendarFeed, calendarKey } from './services/calendarFeed.ts';
 import { getDb } from './db.ts';
 
@@ -23,6 +24,13 @@ export function createApp() {
     const secret = process.env.CRON_SECRET;
     if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'Not authorised' });
     res.json(await runReminders());
+  });
+
+  // Nightly: contracts and invoices from Zoho Books (billing pipeline).
+  app.get('/api/cron/billing-sync', async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'Not authorised' });
+    try { res.json(await syncContracts(await getDb())); } catch (e) { res.status(502).json({ error: (e as Error).message }); }
   });
 
   // Planned visits as a calendar feed for Zoho / Google / phone calendars. The secret key in the link is the access.

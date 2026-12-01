@@ -38,7 +38,8 @@ export interface SiteRef { id: string; name: string; city: string }
 
 /** The building a PI line is for: exact name, then alias, then a unique "contains" match within the same city. */
 export function matchSite(info: Pick<PiLineInfo, 'city' | 'locationName'>, sites: SiteRef[]): SiteRef | null {
-  const want = norm(info.locationName);
+  // "Paradigm Tower" / "Magnus Building" name the same site as "Paradigm" / "Magnus".
+  const want = norm(info.locationName).replace(/\b(tower|towers|building|bldg|campus)\b/g, '').replace(/\s+/g, ' ').trim();
   if (!want) return null;
   const target = SITE_ALIASES[want] ?? want;
   const exact = sites.filter((s) => norm(s.name) === target);

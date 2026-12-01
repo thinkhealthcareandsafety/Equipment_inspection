@@ -19,6 +19,9 @@ test('matches PI locations to sites, including the names clients use', () => {
   assert.equal(matchSite({ city: 'Mumbai', locationName: 'Nirlon Knowledge Park' }, SITES)?.id, '4');
   assert.equal(matchSite({ city: 'Bengaluru', locationName: 'Sattva Windsor' }, SITES)?.id, '6');
   assert.equal(matchSite({ city: 'Mumbai', locationName: 'Somewhere New' }, SITES), null);
+  // Zoho PIs sometimes carry the wrong city ("Paradigm Tower, Hyderabad" for the Mumbai site): a unique name still wins.
+  const withParadigm = [...SITES, { id: '9', name: 'Paradigm', city: 'Mumbai' }];
+  assert.equal(matchSite({ city: 'Hyderabad', locationName: 'Paradigm Tower' }, withParadigm)?.id, '9');
 });
 
 test('splits a PO into four equal quarterly instalments from its start quarter', () => {
