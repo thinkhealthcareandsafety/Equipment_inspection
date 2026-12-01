@@ -58,6 +58,8 @@ export function Sites() {
     });
   }, [data, report]);
   if (!data || !report) return <Skeleton />;
+  // Closed sites follow the city chip and the search, like the open ones.
+  const closedShown = data.closedBuildings.filter((b) => (!city || b.city === city) && (!q || textMatches(q, b.name, b.city)));
   const kmTo = (id: string) => { const m = mapSites.find((x) => x.building.id === id); return fix && m ? distanceKm(fix, m) : null; };
 
   const cities = [...new Set(data.buildings.map((b) => b.city))].sort();
@@ -154,14 +156,14 @@ export function Sites() {
           </section>
         ))}
       </div>
-      {data.closedBuildings.length > 0 && (
-        <section className="mb-7" data-closed-sites>
+      {closedShown.length > 0 && view === 'list' && (
+        <section className="mb-7 mt-2" data-closed-sites>
           <button type="button" onClick={() => setShowClosed(!showClosed)} className="caption flex items-center gap-1.5 hover:text-slate-700">
-            <Archive className="h-3.5 w-3.5" />Closed sites · {data.closedBuildings.length}<ChevronDown className={cx('h-3.5 w-3.5 transition', showClosed && 'rotate-180')} />
+            <Archive className="h-3.5 w-3.5" />Closed sites{city ? ` in ${city}` : ''} · {closedShown.length}<ChevronDown className={cx('h-3.5 w-3.5 transition', showClosed && 'rotate-180')} />
           </button>
           {showClosed && (
             <Card className="divide-y overflow-hidden">
-              {data.closedBuildings.map((b) => (
+              {closedShown.map((b) => (
                 <Link key={b.id} to={`/sites/${b.id}`} className="row-press flex items-center justify-between px-4 py-3.5">
                   <span className="font-semibold text-slate-600">{b.name}<span className="ml-2 text-[14px] font-normal text-slate-400">{b.city}</span></span>
                   <span className="text-[13.5px] text-slate-400">Closed · open to reopen</span>
