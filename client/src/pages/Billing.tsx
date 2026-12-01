@@ -12,6 +12,8 @@ import { db } from '../lib/db.ts';
 import { buildSiteReportPdf, reportFonts } from '../lib/siteReportDownload.ts';
 import { wccPdf } from '../lib/wccPdf.ts';
 import { useDialogs } from '../components/Dialogs.tsx';
+import { nextVisit, ScheduleSheet } from '../components/Plan.tsx';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Badge, Button, Card, Chip, cx, Empty, PageHeader, useToast } from '../components/ui.tsx';
 
 interface Quarter {
@@ -167,6 +169,15 @@ export function QuarterActions({ c, q, mail, onDone }: { c: Contract; q: Quarter
   const dialogs = useDialogs();
   const toast = useToast();
   const [busy, setBusy] = useState('');
+  const [planning, setPlanning] = useState(false);
+  // The site's planned visit in this quarter (from the Schedule), and the building for the planner.
+  const site = useLiveQuery(async () => {
+    if (!c.site) return null;
+    const [building, visits] = await Promise.all([db.buildings.get(c.site.id), db.visits.where('buildingId').equals(c.site.id).toArray()]);
+    return { building, visit: visits.filter((v) => v.status === 'planned' && v.date >= q.from && v.date <= q.to).sort((a, b) => a.date.localeCompare(b.date))[0] ?? nextVisit(visits, c.site.id) };
+  }, [c.site?.id, q.from, q.to]);
+  const today = todayISO();
+  const canPlan = !q.invoice && !(q.unitsTotal > 0 && q.unitsInspected >= q.unitsTotal) && q.to >= today;
   const run = async (label: string, fn: () => Promise<unknown>, ok?: string) => {
     setBusy(label);
     try { await fn(); if (ok) toast(ok); onDone(); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
@@ -202,6 +213,9 @@ export function QuarterActions({ c, q, mail, onDone }: { c: Contract; q: Quarter
   return (
     <div className="mt-2 space-y-1.5">
       {docs.length > 0 && <div className="flex flex-wrap gap-x-3 text-xs">{docs.map(([l, d]) => <button key={l} className="font-semibold text-brand-700 hover:underline" onClick={() => openDoc(d.id).catch((e) => toast(e.message, 'err'))}>{l}</button>)}</div>}
+      {site?.visit && site.visit.date >= q.from && site.visit.date <= q.to && <div className="text-xs text-slate-600">Visit {formatDate(site.visit.date)}{site.visit.inspector ? ` · ${site.visit.inspector}` : ''}</div>}
+      {canPlan && site?.building && btn(site.visit && site.visit.date >= q.from && site.visit.date <= q.to ? 'Change visit' : 'Plan visit', () => setPlanning(true), q.stage === 'due' && q.from <= today)}
+      {planning && site?.building && <ScheduleSheet open onClose={() => setPlanning(false)} building={site.building} visit={site.visit} left={Math.max(0, q.unitsTotal - q.unitsInspected)} onSaved={() => { setPlanning(false); onDone(); }} />}
       {inspected && !q.invoice && !q.docs.signed && btn(q.docs.wcc ? 'Remake report & WCC' : 'Make report & WCC', () => void run('Make', () => makeDocs(c, q), 'Report and WCC ready'), !q.docs.wcc)}
       {q.stage === 'report_ready' && btn(mail ? 'Send WCC to SPOC' : 'Mark WCC sent', () => void send(), true)}
       {q.docs.wcc && !q.docs.signed && (q.stage === 'wcc_sent' || !!q.invoice) && btn('Upload signed WCC', pickSigned, q.stage === 'wcc_sent')}
