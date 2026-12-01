@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Building2, CalendarPlus, Check, ChevronDown, ChevronRight, ClipboardCheck, Ellipsis, Factory, FileText, Phone, Plus, SquareCheck, Trash2, X } from 'lucide-react';
+import { Archive, Building2, CalendarPlus, Check, ChevronDown, ChevronRight, ClipboardCheck, Ellipsis, Factory, FileText, Phone, Plus, SquareCheck, Trash2, X } from 'lucide-react';
 import {
   dayLabel, daysLeftIn, EQUIPMENT_LABELS, formatDate, missingDetails, needsInspection, quarterLabel, quarterLock, quarterName, quarterOf, type Asset, type EquipmentType, peopleLabel, timeLabel
 } from '@think/shared';
 import { db } from '../lib/db.ts';
 import { can, useDismissed, useUser } from '../lib/hooks.ts';
-import { openOrCreateInspection, updateAsset, upsertFloor, upsertLocation } from '../lib/store.ts';
+import { openOrCreateInspection, setSiteClosed, updateAsset, upsertFloor, upsertLocation } from '../lib/store.ts';
 import { AssetStatusBadge, Badge, Bar, Button, Card, Chip, cx, DismissButton, Empty, EquipmentAvatar, Field, PageHeader, QuarterBadge, SearchField, Sheet, useToast } from '../components/ui.tsx';
 import { Select } from '../components/Pickers.tsx';
 import { ContactLine, ContactsSheet, DateTile, nextVisit, ScheduleSheet } from '../components/Plan.tsx';
@@ -35,6 +35,14 @@ export function BuildingPage() {
   const products = useProductPhotos();
   const report = async () => { try { await downloadSiteReport(building!); } catch (e) { toast((e as Error).message, 'err'); } };
   const nav = useNavigate();
+  const toggleClosed = async () => {
+    if (!building) return;
+    const closing = !building.closed;
+    if (!(await dialogs.confirm(closing ? <>Close <b>{building.name}</b>? It leaves the sites list, schedule and reports. Nothing is deleted, and you can reopen it here any time.</> : <>Reopen <b>{building.name}</b>? It comes back to the sites list, schedule and reports.</>,
+      { confirmLabel: closing ? 'Close site' : 'Reopen site', danger: closing }))) return;
+    await setSiteClosed(building, closing);
+    toast(closing ? `${building.name} closed` : `${building.name} reopened`);
+  };
   const toast = useToast();
   const dialogs = useDialogs();
   const hereKey = `think.here.${buildingId}`;
@@ -123,7 +131,7 @@ export function BuildingPage() {
 
   return (
     <>
-      <PageHeader back="/sites" title={<span className="flex items-center justify-between gap-3">{building.name}
+      <PageHeader back={(window.history.state as { idx?: number } | null)?.idx ? true : '/sites'} title={<span className="flex items-center justify-between gap-3">{building.name}
           <span className="relative sm:hidden">
             <button type="button" onClick={() => setMenu(!menu)} aria-label="More for this site" data-site-menu
               className="grid h-10 w-10 place-items-center rounded-full bg-black/[.05] text-slate-700 active:scale-95"><Ellipsis className="h-5 w-5" /></button>
@@ -133,11 +141,13 @@ export function BuildingPage() {
                 {staff && <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); setAddUnit(true); }}><Plus className="h-5 w-5 text-brand-600" />Add unit</button>}
                 {staff && <button type="button" className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); setBuildingsOpen(true); }}><Building2 className="h-5 w-5 text-slate-500" />Buildings</button>}
                 <button type="button" data-site-report className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); void report(); }}><FileText className="h-5 w-5 text-slate-500" />Inspection report (PDF)</button>
+                {staff && <button type="button" data-site-close className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left hover:bg-black/[.04]" onClick={() => { setMenu(false); void toggleClosed(); }}><Archive className="h-5 w-5 text-slate-500" />{building.closed ? 'Reopen site' : 'Close site'}</button>}
               </span>
             </>}
           </span>
         </span>}
         subtitle={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {building.closed && <span className="rounded-[7px] bg-red-600 px-2 py-0.5 text-[13px] font-bold text-white" data-closed-tag>Closed</span>}
           {data.client?.name && <span className="rounded-[7px] bg-ink-950 px-2 py-0.5 text-[13px] font-bold tracking-[0.02em] text-white">{data.client.name}</span>}
           <span>{building.city} · {assets.length} units{blocks.length > 1 ? ` · ${blocks.length} buildings` : ''}<span className="hidden sm:inline"> · {floors.length} floor{floors.length === 1 ? '' : 's'} recorded{building.notes ? ` · ${building.notes}` : ''}</span></span>
         </span>}
@@ -145,6 +155,7 @@ export function BuildingPage() {
           {staff && <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAddUnit(true)} data-add-unit>Add unit</Button>}
           {staff && <Button icon={<Building2 className="h-4 w-4" />} onClick={() => setBuildingsOpen(true)} data-buildings-button>Buildings{blocks.length > 1 ? ` · ${blocks.length}` : ''}</Button>}
           <Button icon={<FileText className="h-4 w-4" />} onClick={() => void report()} data-site-report-desktop>Inspection report</Button>
+          {staff && <Button icon={<Archive className="h-4 w-4" />} onClick={() => void toggleClosed()} data-site-close-desktop>{building.closed ? 'Reopen site' : 'Close site'}</Button>}
         </div>} />
 
       {/* Phone: one compact card instead of the four-panel summary */}

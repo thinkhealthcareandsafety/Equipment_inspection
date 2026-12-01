@@ -1,6 +1,6 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { CalendarCheck2, CalendarPlus, Clock, List, Map as MapIcon, MapPin } from 'lucide-react';
+import { Archive, CalendarCheck2, CalendarPlus, ChevronDown, Clock, List, Map as MapIcon, MapPin } from 'lucide-react';
 import { dayLabel, distanceKm, pinOf, quarterLabel, quarterOf, type Visit, peopleLabel } from '@think/shared';
 import { fmtKm, useMyFix } from '../lib/nearMe.ts';
 import type { MapSite } from '../components/SitesMap.tsx';
@@ -14,11 +14,35 @@ import { recentSites, textMatches } from '../lib/search.ts';
 const shortDay = (iso: string) => `${Number(iso.slice(8, 10))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(iso.slice(5, 7)) - 1]}`;
 const SitesMap = lazy(() => import('../components/SitesMap.tsx'));
 
+// Where the list was (city, search, map/list, scroll), so coming back from a site lands in the same place.
+const MEMO = 'think.sites.view';
+const readMemo = (): { city?: string; view?: string; q?: string; y?: number } => { try { return JSON.parse(sessionStorage.getItem(MEMO) ?? '{}'); } catch { return {}; } };
+const writeMemo = (m: object) => { try { sessionStorage.setItem(MEMO, JSON.stringify({ ...readMemo(), ...m })); } catch { /* private mode */ } };
+
 /** Sites as grouped lists, one group per city, like Settings. */
 export function Sites() {
   const data = useAllData();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => readMemo().q ?? '');
   const [params, setParams] = useSearchParams();
+  const [showClosed, setShowClosed] = useState(false);
+  // Opened from the menu with no filter: bring back the last city / view.
+  useLayoutEffect(() => {
+    if ([...params.keys()].length) return;
+    const m = readMemo(); const n = new URLSearchParams();
+    if (m.city) n.set('city', m.city); if (m.view === 'map') n.set('view', 'map');
+    if ([...n.keys()].length) setParams(n, { replace: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { writeMemo({ city: params.get('city') ?? '', view: params.get('view') ?? '', q }); }, [params, q]);
+  // Scroll: remembered while scrolling, restored once when the list is first drawn.
+  const [savedY] = useState(() => readMemo().y ?? 0);
+  useEffect(() => {
+    let t = 0;
+    const on = () => { window.clearTimeout(t); t = window.setTimeout(() => writeMemo({ y: window.scrollY }), 120); };
+    window.addEventListener('scroll', on, { passive: true });
+    return () => { window.clearTimeout(t); window.removeEventListener('scroll', on); };
+  }, []);
+  const ready = !!data;
+  useEffect(() => { if (ready && savedY) requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, savedY))); }, [ready, savedY]);
   const [plan, setPlan] = useState<string | null>(null);
   const city = params.get('city') ?? '';
   const view = params.get('view') === 'map' ? 'map' : 'list';
@@ -130,6 +154,23 @@ export function Sites() {
           </section>
         ))}
       </div>
+      {data.closedBuildings.length > 0 && (
+        <section className="mb-7" data-closed-sites>
+          <button type="button" onClick={() => setShowClosed(!showClosed)} className="caption flex items-center gap-1.5 hover:text-slate-700">
+            <Archive className="h-3.5 w-3.5" />Closed sites · {data.closedBuildings.length}<ChevronDown className={cx('h-3.5 w-3.5 transition', showClosed && 'rotate-180')} />
+          </button>
+          {showClosed && (
+            <Card className="divide-y overflow-hidden">
+              {data.closedBuildings.map((b) => (
+                <Link key={b.id} to={`/sites/${b.id}`} className="row-press flex items-center justify-between px-4 py-3.5">
+                  <span className="font-semibold text-slate-600">{b.name}<span className="ml-2 text-[14px] font-normal text-slate-400">{b.city}</span></span>
+                  <span className="text-[13.5px] text-slate-400">Closed · open to reopen</span>
+                </Link>
+              ))}
+            </Card>
+          )}
+        </section>
+      )}
       {plan && (() => {
         const b = data.buildings.find((x) => x.id === plan);
         const g = report.groups.find((x) => x.key === plan);

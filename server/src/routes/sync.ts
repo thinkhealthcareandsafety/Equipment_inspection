@@ -57,7 +57,7 @@ sync.get('/pull', async (req, res) => {
     db.query(`SELECT * FROM notifications WHERE seq > $1 AND seq <= $2 AND (client_id IS NULL OR ${s.sql}) ORDER BY seq`, [since, upTo, ...s.params]),
     sel('visits'),
     db.query(`SELECT id, client_id, building_id, kind, number, doc_date, note, file_name, mime, size, created_by, created_by_name, created_at, deleted, seq
-              FROM documents WHERE seq > $1 AND seq <= $2 AND ${s.sql} ORDER BY seq`, [since, upTo, ...s.params]),
+              FROM documents WHERE seq > $1 AND seq <= $2 AND kind = 'purchase_order' AND ${s.sql} ORDER BY seq`, [since, upTo, ...s.params]),
   ]);
   res.json({
     cursor: upTo,
@@ -82,7 +82,7 @@ sync.get('/pull', async (req, res) => {
 
 const Op = z.object({
   opId: z.string().min(8),
-  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create', 'building.location', 'inspection.void', 'product.photo']),
+  type: z.enum(['inspection.upsert', 'photo.put', 'asset.update', 'floor.upsert', 'location.upsert', 'team.upsert', 'visit.upsert', 'building.contacts', 'document.put', 'asset.create', 'building.location', 'inspection.void', 'product.photo', 'building.closed']),
   clientAt: z.string().optional(),
   offline: z.boolean().optional(),
   payload: z.any(),
@@ -337,6 +337,15 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
         [p.id, geo ? JSON.stringify(geo) : null, clip(p.address, 300) || null, clip(p.placement, 600) || null]);
       await audit(q, { user: u, action: 'site.location', entityType: 'building', entityId: p.id, clientId: row.client_id,
         changes: { before: { geo: row.geo, address: row.address, placement: row.placement }, after: { geo, address: p.address ?? null, placement: p.placement ?? null } }, ...meta });
+      return toBuilding((await q.query('SELECT * FROM buildings WHERE id = $1', [p.id])).rows[0]);
+    }
+
+    case 'building.closed': {
+      const row = (await q.query<Record<string, any>>('SELECT * FROM buildings WHERE id = $1 FOR UPDATE', [p.id])).rows[0];
+      if (!row) throw new OpError('not_found', 'Site not found');
+      await q.query(`UPDATE buildings SET closed = $2, seq = nextval('change_seq') WHERE id = $1`, [p.id, !!p.closed]);
+      await audit(q, { user: u, action: p.closed ? 'site.closed' : 'site.reopened', entityType: 'building', entityId: p.id, clientId: row.client_id,
+        changes: { closed: !!p.closed }, ...meta });
       return toBuilding((await q.query('SELECT * FROM buildings WHERE id = $1', [p.id])).rows[0]);
     }
 

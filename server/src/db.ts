@@ -217,6 +217,7 @@ CREATE TABLE IF NOT EXISTS contract_quarters (
 );
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS contract_id text;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS quarter_key text;
+ALTER TABLE buildings ADD COLUMN IF NOT EXISTS closed boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS app_flags (
   key text PRIMARY KEY, value jsonb, at timestamptz NOT NULL DEFAULT now()
@@ -233,6 +234,14 @@ async function migrate(d: Db) {
   await clearTrialInspections(d);
   await passFailOnly(d);
   await fixActions(d);
+  await closeSites(d);
+}
+
+/** Hoysala and PTP are closed for now (Sagar, 1 Dec 2026): hidden from daily lists, nothing deleted; Reopen on the site page undoes it. */
+async function closeSites(d: Db) {
+  if ((await d.query(`SELECT 1 FROM app_flags WHERE key = 'close_sites_2026_12'`)).rows.length) return;
+  await d.query(`UPDATE buildings SET closed = true, seq = nextval('change_seq') WHERE name IN ('Hoysala', 'PTP') AND NOT closed`);
+  await d.query(`INSERT INTO app_flags (key, value) VALUES ('close_sites_2026_12', '{"sites":["Hoysala","PTP"]}'::jsonb) ON CONFLICT DO NOTHING`);
 }
 
 /**

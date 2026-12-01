@@ -89,6 +89,8 @@ export interface Building {
   geo?: import('./geo.ts').SiteGeo | null;
   /** Where the units are kept, one place per line, e.g. "Level 1 – outside Medical Room". */
   placement?: string | null;
+  /** Closed for now: hidden from daily lists, schedule and reports; nothing is deleted (Reopen on the site page). */
+  closed?: boolean;
   seq?: number;
 }
 

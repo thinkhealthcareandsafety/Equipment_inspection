@@ -239,6 +239,12 @@ export async function cancelVisit(v: Visit) {
   await enqueue({ type: 'visit.upsert', entityId: doc.id, payload: doc }, true);
 }
 
+/** Closes a site for now (hidden from lists, nothing deleted), or reopens it. */
+export async function setSiteClosed(building: Building, closed: boolean) {
+  await db.buildings.update(building.id, { closed });
+  await enqueue({ type: 'building.closed', entityId: building.id, payload: { id: building.id, closed } }, true);
+}
+
 /** Replaces the site's contact list (name, phone, role). */
 export async function saveSiteContacts(building: Building, contacts: SiteContact[]) {
   const clean = contacts.map((c) => ({ id: c.id || uuid(), name: c.name.trim(), phone: c.phone.trim(), role: c.role.trim(), ...(c.email?.trim() ? { email: c.email.trim() } : {}) }))

@@ -8,7 +8,7 @@ export const toClient = (r: Row): Client => ({ id: r.id, name: r.name, code: r.c
 
 export const toBuilding = (r: Row): Building => ({
   id: r.id, clientId: r.client_id, name: r.name, city: r.city, code: r.code, address: r.address, notes: r.notes,
-  contacts: Array.isArray(r.contacts) ? r.contacts : [], geo: r.geo ?? null, placement: r.placement ?? null, seq: num(r.seq),
+  contacts: Array.isArray(r.contacts) ? r.contacts : [], geo: r.geo ?? null, placement: r.placement ?? null, closed: !!r.closed, seq: num(r.seq),
 });
 
 export const toDocument = (r: Row): SiteDocument => ({

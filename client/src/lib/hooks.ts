@@ -36,8 +36,15 @@ export function useAllData() {
       db.clients.toArray(), db.buildings.toArray(), db.floors.toArray(), db.locations.toArray(), db.assets.toArray(), db.inspections.toArray(),
       db.visits.toArray(), db.documents.toArray(),
     ]);
+    // Closed sites (e.g. Hoysala, PTP) drop out of every list, the schedule and the reports; their own page still opens.
+    const closed = new Set(buildings.filter((b) => b.closed).map((b) => b.id));
+    const open = <T extends { buildingId: string }>(rows: T[]) => (closed.size ? rows.filter((r) => !closed.has(r.buildingId)) : rows);
     // Metadata only for lists (files stay in IndexedDB until opened).
-    return { clients, buildings, floors, locations, assets, inspections, visits, documents: documents.map(({ blob: _b, ...d }) => d) };
+    return {
+      clients, buildings: buildings.filter((b) => !b.closed), closedBuildings: buildings.filter((b) => b.closed),
+      floors: open(floors), locations: open(locations), assets: open(assets), inspections: open(inspections), visits: open(visits),
+      documents: open(documents.map(({ blob: _b, ...d }) => d)),
+    };
   }, []);
 }
 
