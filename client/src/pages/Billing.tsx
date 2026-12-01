@@ -204,7 +204,7 @@ export function QuarterActions({ c, q, mail, onDone }: { c: Contract; q: Quarter
       {docs.length > 0 && <div className="flex flex-wrap gap-x-3 text-xs">{docs.map(([l, d]) => <button key={l} className="font-semibold text-brand-700 hover:underline" onClick={() => openDoc(d.id).catch((e) => toast(e.message, 'err'))}>{l}</button>)}</div>}
       {inspected && !q.invoice && !q.docs.signed && btn(q.docs.wcc ? 'Remake report & WCC' : 'Make report & WCC', () => void run('Make', () => makeDocs(c, q), 'Report and WCC ready'), !q.docs.wcc)}
       {q.stage === 'report_ready' && btn(mail ? 'Send WCC to SPOC' : 'Mark WCC sent', () => void send(), true)}
-      {q.stage === 'wcc_sent' && btn('Upload signed WCC', pickSigned, true)}
+      {q.docs.wcc && !q.docs.signed && (q.stage === 'wcc_sent' || !!q.invoice) && btn('Upload signed WCC', pickSigned, q.stage === 'wcc_sent')}
       {q.stage === 'wcc_sent' && q.alert && mail && btn('Remind SPOC', () => void send())}
       {q.stage === 'wcc_signed' && btn('Create draft invoice in Zoho', () => void invoice(), true)}
       {q.invoice && q.stage === 'invoice_drafted' && <a className="block text-xs font-semibold text-brand-700 hover:underline" target="_blank" rel="noreferrer"

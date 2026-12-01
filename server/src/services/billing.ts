@@ -145,9 +145,11 @@ export async function contractById(db: Queryable, id: string) {
 }
 
 /** The WCC's running number, given once per site-quarter: THCS/WCC/2026-27/NNN (001-015 were issued by hand on 23 Nov 2026). */
-export async function wccNumber(db: Queryable, contractId: string, qk: string, fyLabelShort: string): Promise<string> {
+export async function wccNumber(db: Queryable, contractId: string, qk: string, fyLabelShort: string, given?: string): Promise<string> {
   const have = (await db.query<{ wcc_no: string | null }>(`SELECT wcc_no FROM contract_quarters WHERE contract_id = $1 AND quarter_key = $2`, [contractId, qk])).rows[0]?.wcc_no;
   if (have) return have;
+  // Certificates made before the app did it (THCS/WCC/2026-27/001-015) keep the number already printed on them.
+  if (given && /^THCS\/WCC\/\d{4}-\d{2}\/\d{3}$/.test(given)) { await upsertQuarter(db, contractId, qk, { wcc_no: given }); return given; }
   const all = (await db.query<{ wcc_no: string }>(`SELECT wcc_no FROM contract_quarters WHERE wcc_no IS NOT NULL`)).rows;
   const max = Math.max(15, ...all.map((r) => Number(r.wcc_no.split('/').pop()) || 0));
   const no = `THCS/WCC/${fyLabelShort}/${String(max + 1).padStart(3, '0')}`;

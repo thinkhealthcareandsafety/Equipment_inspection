@@ -51,7 +51,7 @@ api.get('/billing/mail', (_req, res) => res.json({ enabled: !!config.smtpUrl, fr
 api.post('/billing/:cid/:qk/wcc-number', async (req, res) => {
   try {
     const q = quarterFromKey(req.params.qk); if (!q) throw new Error('Unknown quarter');
-    res.json({ no: await wccNumber(await getDb(), req.params.cid, req.params.qk, `${q.fy}-${String((q.fy + 1) % 100).padStart(2, '0')}`) });
+    res.json({ no: await wccNumber(await getDb(), req.params.cid, req.params.qk, `${q.fy}-${String((q.fy + 1) % 100).padStart(2, '0')}`, req.body?.no) });
   } catch (e) { fail(res, e); }
 });
 api.post('/billing/:cid/:qk/doc', upload.single('file'), async (req, res) => {
