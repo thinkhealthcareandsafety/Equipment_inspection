@@ -579,8 +579,9 @@ export function Tracker({ data, mail, sites, onDone }: { data: Overview; mail: b
                     <span className="ml-1.5 text-[12px] text-slate-500">{c.site!.city}</span>
                     {c.manual && <span className="ml-1.5"><Badge tone="red">No PI</Badge></span>}
                     {spoc
-                      ? <div className="mt-0.5 whitespace-nowrap text-[12.5px] leading-tight"><span className="text-slate-700">{spoc.name}</span>{spoc.phone && <a href={`tel:${spoc.phone.replace(/\s+/g, '')}`} className="ml-1.5 inline-flex items-center gap-0.5 tabular font-semibold text-brand-700 hover:underline"><Phone className="h-3 w-3" />{spoc.phone}</a>}
-                        {(info?.contacts.length ?? 0) > 1 && <span className="ml-1 text-slate-400">+{info!.contacts.length - 1}</span>}</div>
+                      ? <>{info!.contacts.slice(0, 2).map((p) => (
+                          <div key={p.id} className="mt-0.5 whitespace-nowrap text-[12.5px] leading-tight"><span className="text-slate-700">{p.name}</span>{p.phone && <a href={`tel:${p.phone.replace(/\s+/g, '')}`} className="ml-1.5 inline-flex items-center gap-0.5 tabular font-semibold text-brand-700 hover:underline"><Phone className="h-3 w-3" />{p.phone}</a>}</div>
+                        ))}{info!.contacts.length > 2 && <div className="text-[11.5px] text-slate-400">+{info!.contacts.length - 2} more</div>}</>
                       : <Link to={`/sites/${c.site!.id}`} className="mt-0.5 block text-[12.5px] font-semibold text-amber-700 hover:underline">+ Add SPOC</Link>}
                   </td>
                   <td className="px-3 py-3">
