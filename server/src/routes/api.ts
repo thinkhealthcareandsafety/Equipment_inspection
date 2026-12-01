@@ -7,7 +7,7 @@ import { calendarUrl } from '../services/calendarFeed.ts';
 import { codeMatches, requireAuth, requireRole, scope, teamUser } from '../lib/auth.ts';
 import { commitInventory, previewInventory } from '../services/inventory.ts';
 import { runReminders } from '../services/reminders.ts';
-import { billingOverview, createQuarterInvoice, markWccSent, quarterBundle, saveQuarterDoc, sendWccMail, syncContracts, wccNumber } from '../services/billing.ts';
+import { addManualContract, billingOverview, createQuarterInvoice, markWccSent, quarterBundle, saveQuarterDoc, sendWccMail, syncContracts, wccNumber } from '../services/billing.ts';
 import { STAMP_PNG_BASE64 } from '../assets/stamp.ts';
 import { collectSignedWccs } from '../services/signedWcc.ts';
 import { config } from '../config.ts';
@@ -50,6 +50,14 @@ const fail = (res: import('express').Response, e: unknown, code = 400) => res.st
 api.get('/billing/stamp', (_req, res) => { res.setHeader('Content-Type', 'image/png'); res.setHeader('Cache-Control', 'private, max-age=86400'); res.end(Buffer.from(STAMP_PNG_BASE64, 'base64')); });
 api.post('/billing/check-signed', async (_req, res) => {
   try { res.json(await collectSignedWccs(await getDb())); } catch (e) { fail(res, e, 502); }
+});
+/** A site billed on a PO with no PI in Zoho yet: { buildingId, poNumber, basicAmount, startDate }. */
+api.post('/billing/manual', async (req, res) => {
+  try {
+    const { buildingId, poNumber, basicAmount, startDate } = req.body ?? {};
+    if (!buildingId || !/^\d{4}-\d{2}-\d{2}$/.test(String(startDate))) throw new Error('Site and start date are needed');
+    res.json({ id: await addManualContract(await getDb(), String(buildingId), String(poNumber ?? ''), Number(basicAmount) || 0, String(startDate)) });
+  } catch (e) { fail(res, e); }
 });
 api.get('/billing/mail', (_req, res) => res.json({ enabled: !!config.smtpUrl, from: config.mailFrom }));
 api.post('/billing/:cid/:qk/wcc-number', async (req, res) => {

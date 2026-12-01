@@ -13,8 +13,19 @@ import { attachToInvoice, books, booksPdf, booksPost, pages, zohoConfigured } fr
 const ITEM_IDS = (process.env.ZOHO_INSPECTION_ITEM_IDS ?? '982417000019052645').split(',').map((s) => s.trim()).filter(Boolean);
 
 interface ZohoSo { salesorder_id: string; salesorder_number: string; date: string; status: string; customer_id: string; customer_name: string; total: number }
-interface ZohoInvoice { invoice_id: string; invoice_number: string; date: string; status: string; total: number; balance: number; reference_number: string; cf_purchase_order_number?: string; is_emailed?: boolean }
-interface StoredInvoice { id: string; number: string; date: string; status: string; total: number; balance: number; emailed: boolean }
+interface ZohoInvoice {
+  invoice_id: string; invoice_number: string; date: string; due_date?: string; status: string; total: number; balance: number; reference_number: string;
+  cf_purchase_order_number?: string; is_emailed?: boolean;
+  einvoice_details?: { status?: string; formatted_status?: string; ack_number?: string; ack_date?: string; inv_ref_num?: string };
+}
+/** The e-invoice (IRN) as Zoho reports it: pushed to the GST portal with an acknowledgement, or not yet. */
+export interface EInvoice { status: string; label: string; ack: string; ackDate: string; irn: string }
+interface StoredInvoice { id: string; number: string; date: string; dueDate?: string; status: string; total: number; balance: number; emailed: boolean; einvoice?: EInvoice | null }
+const einvoiceOf = (i: ZohoInvoice): EInvoice | null => {
+  const e = i.einvoice_details;
+  if (!e?.status) return null;
+  return { status: e.status, label: e.formatted_status ?? e.status, ack: e.ack_number ?? '', ackDate: (e.ack_date ?? '').slice(0, 10), irn: e.inv_ref_num ?? '' };
+};
 
 export async function syncContracts(db: Queryable): Promise<{ contracts: number; matched: number; unmatched: string[] }> {
   if (!zohoConfigured()) throw new Error('Zoho Books is not connected (ZOHO_* settings missing)');
@@ -46,7 +57,7 @@ export async function syncContracts(db: Queryable): Promise<{ contracts: number;
     const warning = byPo && site && byName?.id !== site.id
       ? `Zoho PI says "${info.locationName}${info.city ? ', ' + info.city : ''}" but its PO is for ${site.name}, ${site.city}` : '';
     const start = String(cf.cf_purchase_order_date_unformatted || d.date);
-    const stored: StoredInvoice[] = invs.map((i) => ({ id: i.invoice_id, number: i.invoice_number, date: i.date, status: i.status, total: i.total, balance: i.balance, emailed: !!i.is_emailed }));
+    const stored: StoredInvoice[] = invs.map((i) => ({ id: i.invoice_id, number: i.invoice_number, date: i.date, dueDate: i.due_date, status: i.status, total: i.total, balance: i.balance, emailed: !!i.is_emailed, einvoice: einvoiceOf(i) }));
     await db.query(
       `INSERT INTO contracts (id, number, customer_id, customer_name, building_id, location_name, city, tier, total_equipments, po_number, po_date, pi_date,
          start_date, end_date, basic_amount, total_amount, quantity, zoho_status, invoices, match_source, warning, synced_at)
@@ -61,14 +72,48 @@ export async function syncContracts(db: Queryable): Promise<{ contracts: number;
         Number(line?.quantity ?? 1), String(d.status ?? ''), JSON.stringify(stored), byPo ? 'po' : site ? 'name' : '', warning],
     );
   }
+  await foldManualContracts(db);
   await db.query(`INSERT INTO app_flags (key, value, at) VALUES ('billing_synced', $1::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, at = now()`,
     [JSON.stringify({ contracts: sos.size, matched, unmatched })]);
   return { contracts: sos.size, matched, unmatched };
 }
 
+/**
+ * A site billed on a PO that has no PI in Zoho yet (Windsor, Dec 2026) is kept as a "manual" contract so its quarters,
+ * WCCs and signed copies have a home. Once accounts raise the PI and the sync matches it to the same site, everything
+ * kept on the manual contract moves to the real one and the manual one goes.
+ */
+export async function addManualContract(db: Queryable, buildingId: string, poNumber: string, basicAmount: number, startDate: string) {
+  const b = (await db.query<{ name: string; city: string }>(`SELECT name, city FROM buildings WHERE id = $1`, [buildingId])).rows[0];
+  if (!b) throw new Error('Site not found');
+  const id = `manual-${buildingId}`;
+  await db.query(
+    `INSERT INTO contracts (id, number, customer_name, building_id, location_name, city, po_number, start_date, end_date, basic_amount, total_amount, zoho_status, match_source, warning)
+     VALUES ($1, '', 'Jones Lang LaSalle Property Consultants (India) Private Limited', $2, $3, $4, $5, $6, $7, $8, $9, 'no_pi', 'manual', 'No PI in Zoho Books for this PO yet – ask accounts to raise it')
+     ON CONFLICT (id) DO UPDATE SET po_number = EXCLUDED.po_number, start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date,
+       basic_amount = EXCLUDED.basic_amount, total_amount = EXCLUDED.total_amount, synced_at = now()`,
+    [id, buildingId, b.name, b.city, poNumber, startDate, defaultEndDate(startDate), basicAmount, Math.round(basicAmount * 118) / 100]);
+  return id;
+}
+
+async function foldManualContracts(db: Queryable) {
+  const manual = (await db.query<{ id: string; building_id: string }>(`SELECT id, building_id FROM contracts WHERE match_source = 'manual'`)).rows;
+  for (const m of manual) {
+    const real = (await db.query<{ id: string }>(
+      `SELECT id FROM contracts WHERE match_source <> 'manual' AND COALESCE(building_override, building_id) = $1 ORDER BY pi_date DESC NULLS LAST LIMIT 1`, [m.building_id])).rows[0];
+    if (!real) continue;
+    await db.query(`INSERT INTO contract_quarters (contract_id, quarter_key, wcc_no, wcc_sent_on, wcc_sent_to, wcc_signed_on, invoice_id, invoice_number)
+      SELECT $2, quarter_key, wcc_no, wcc_sent_on, wcc_sent_to, wcc_signed_on, invoice_id, invoice_number FROM contract_quarters WHERE contract_id = $1
+      ON CONFLICT DO NOTHING`, [m.id, real.id]);
+    await db.query(`UPDATE documents SET contract_id = $2, seq = nextval('change_seq') WHERE contract_id = $1`, [m.id, real.id]);
+    await db.query(`DELETE FROM contract_quarters WHERE contract_id = $1`, [m.id]);
+    await db.query(`DELETE FROM contracts WHERE id = $1`, [m.id]);
+  }
+}
+
 interface ContractRow {
   id: string; number: string; customer_name: string; building_id: string | null; location_name: string; city: string; tier: number | null;
-  total_equipments: number | null; po_number: string; start_date: string; building_override: string | null; end_date: string; basic_amount: string; total_amount: string;
+  total_equipments: number | null; po_number: string; po_date: string | null; start_date: string; building_override: string | null; end_date: string; basic_amount: string; total_amount: string;
   quantity: string; zoho_status: string; invoices: StoredInvoice[]; synced_at: string; match_source: string; warning: string;
 }
 
@@ -96,7 +141,7 @@ export async function billingOverview(db: Queryable, today = todayISO()) {
       // An invoice we raised belongs to its quarter; any other goes by its date.
       const inv = c.invoices.find((i) => ours.get(i.id) === q.quarter.key)
         ?? c.invoices.find((i) => !ours.has(i.id) && quarterOf(i.date).key === q.quarter.key)
-        ?? (rec?.invoice_id ? { id: rec.invoice_id, number: rec.invoice_number ?? '', date: rec.updated_at.slice(0, 10), status: 'draft', total: 0, balance: 0, emailed: false } : null);
+        ?? (rec?.invoice_id ? { id: rec.invoice_id, number: rec.invoice_number ?? '', date: rec.updated_at.slice(0, 10), status: 'draft', total: 0, balance: 0, emailed: false, einvoice: null } : null);
       const docs = qdocs.filter((d) => d.contract_id === c.id && d.quarter_key === q.quarter.key);
       const doc = (kind: string) => docs.find((d) => d.kind === kind) ?? null;
       const inQ = (d: string) => d >= q.quarter.from && d <= q.quarter.to;
@@ -122,7 +167,9 @@ export async function billingOverview(db: Queryable, today = todayISO()) {
     });
     return {
       id: c.id, piNumber: c.number, customer: c.customer_name, site: site ? { id: site.id, name: site.name, city: site.city } : null,
-      locationName: c.location_name, city: c.city, tier: c.tier, totalEquipments: c.total_equipments, poNumber: c.po_number,
+      locationName: c.location_name, city: c.city, tier: c.tier, totalEquipments: c.total_equipments, poNumber: c.po_number, poDate: c.po_date,
+      manual: c.match_source === 'manual', invoiced: c.invoices.reduce((s, i) => s + (i.total || 0), 0),
+      outstanding: c.invoices.reduce((s, i) => s + (i.balance || 0), 0),
       startDate: c.start_date, endDate: c.end_date, basicAmount: basic, totalAmount: Number(c.total_amount), zohoStatus: c.zoho_status, quarters,
       matchedBy: c.match_source, warning: c.warning,
     };
