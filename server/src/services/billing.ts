@@ -275,5 +275,7 @@ export async function quarterBundle(db: Queryable, contractId: string, qk: strin
   await addFile(signed ? 'Signed WCC' : 'WCC', signed ?? await doc(`SELECT mime, data FROM documents WHERE contract_id = $1 AND quarter_key = $2 AND kind = 'wcc' AND NOT deleted ORDER BY created_at DESC LIMIT 1`, [contractId, qk]));
   await addFile('Report', await doc(`SELECT mime, data FROM documents WHERE contract_id = $1 AND quarter_key = $2 AND kind = 'site_report' AND NOT deleted ORDER BY created_at DESC LIMIT 1`, [contractId, qk]));
   if (!parts.length) throw new Error('Nothing to put together yet for this quarter');
-  return { pdf: await out.save(), name: `${b?.city ?? ''} - ${b?.name ?? c.location_name} - ${row?.label.split(' · ')[1] ?? qk} - All documents.pdf`, parts };
+  // JLL (invoice guideline, 20 Nov 2026): one PDF per invoice, named with the invoice number, invoice as the first sheet.
+  const name = row?.invoice?.number && parts[0] === 'Invoice' ? `${row.invoice.number}.pdf` : `${b?.city ?? ''} - ${b?.name ?? c.location_name} - ${row?.label.split(' · ')[1] ?? qk} - All documents.pdf`;
+  return { pdf: await out.save(), name, parts };
 }
