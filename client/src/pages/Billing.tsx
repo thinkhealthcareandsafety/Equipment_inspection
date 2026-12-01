@@ -6,14 +6,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { AlertTriangle, RefreshCw, Receipt } from 'lucide-react';
-import { formatDate, quarterOf, type Stage } from '@think/shared';
-import { api } from '../lib/api.ts';
-import { Badge, Button, Card, Chip, cx, Empty, PageHeader } from '../components/ui.tsx';
+import { formatDate, inspectionMonths, quarterOf, todayISO, type Stage } from '@think/shared';
+import { api, getSession } from '../lib/api.ts';
+import { db } from '../lib/db.ts';
+import { buildSiteReportPdf, reportFonts } from '../lib/siteReportDownload.ts';
+import { wccPdf } from '../lib/wccPdf.ts';
+import { useDialogs } from '../components/Dialogs.tsx';
+import { Badge, Button, Card, Chip, cx, Empty, PageHeader, useToast } from '../components/ui.tsx';
 
 interface Quarter {
   key: string; label: string; amount: number; stage: Stage; stageLabel: string; next: string;
   alert: { level: 'ok' | 'warn' | 'late'; text: string } | null; unitsInspected: number; unitsTotal: number;
-  invoice: { number: string; date: string; status: string; total: number; balance: number } | null; invoiceMismatch: string | null;
+  invoice: { id: string; number: string; date: string; status: string; total: number; balance: number } | null; invoiceMismatch: string | null;
 }
 interface Contract {
   id: string; piNumber: string; customer: string; site: { id: string; name: string; city: string } | null; locationName: string; city: string;
@@ -33,6 +37,8 @@ export function Billing() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<Filter>('this');
+  const [mail, setMail] = useState(false);
+  useEffect(() => { api<{ enabled: boolean }>('/billing/mail').then((m) => setMail(m.enabled)).catch(() => {}); }, []);
   const load = () => api<Overview>('/billing').then(setData).catch((e) => setError((e as Error).message));
   useEffect(() => { void load(); }, []);
 
@@ -96,6 +102,7 @@ export function Billing() {
                       {q.stage !== 'paid' && <div className="mt-1 text-xs text-slate-600">{q.next}</div>}
                       {q.alert && <div className={cx('mt-1 text-xs font-semibold', q.alert.level === 'late' ? 'text-red-700' : q.alert.level === 'warn' ? 'text-amber-700' : 'text-slate-600')}>{q.alert.text}</div>}
                       {q.invoiceMismatch && <div className="mt-1 text-xs font-semibold text-amber-700">{q.invoiceMismatch}</div>}
+                      {c.site && <QuarterActions c={c} q={q as QuarterWithDocs} mail={mail} onDone={() => void load()} />}
                     </div>
                   ))}
                 </div>
@@ -105,6 +112,103 @@ export function Billing() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// ---------------- actions on one site-quarter ----------------
+interface Doc { id: string; file_name: string }
+type QuarterWithDocs = Quarter & { from: string; to: string; lastInspected: string | null; wccNo: string | null; wccSentTo: string; docs: { report: Doc | null; wcc: Doc | null; signed: Doc | null } };
+
+const toB64 = async (res: Response) => {
+  const b = new Uint8Array(await res.arrayBuffer());
+  let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+const authHeaders = (): HeadersInit => { const s = getSession(); return s ? { Authorization: `Bearer ${s.token}` } : {}; };
+const longDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+async function openDoc(id: string) {
+  const r = await fetch(`/api/documents/${id}`, { headers: authHeaders() });
+  if (!r.ok) throw new Error('Could not open the file');
+  window.open(URL.createObjectURL(await r.blob()), '_blank');
+}
+async function upload(c: Contract, q: QuarterWithDocs, kind: string, file: Blob, name: string) {
+  const fd = new FormData(); fd.append('kind', kind); fd.append('file', file, name);
+  await api(`/billing/${c.id}/${q.key}/doc`, { method: 'POST', body: fd });
+}
+
+/** Builds the quarter's report and WCC on this device (same data as the site page) and keeps them with the site. */
+async function makeDocs(c: Contract, q: QuarterWithDocs) {
+  const building = c.site && await db.buildings.get(c.site.id);
+  if (!building) throw new Error('Open the app online once so this site is on this device');
+  const { doc, report, fileName } = await buildSiteReportPdf(building, { from: q.from, to: q.to });
+  const { no } = await api<{ no: string }>(`/billing/${c.id}/${q.key}/wcc-number`, { method: 'POST' });
+  const [logo, stamp, title, fonts] = await Promise.all([
+    fetch('/brand/thinkhealth-logo.png').then(toB64).then((b) => `data:image/png;base64,${b}`),
+    fetch('/api/billing/stamp', { headers: authHeaders() }).then(toB64).then((b) => `data:image/png;base64,${b}`),
+    fetch('/fonts/CormorantGaramond-700.ttf').then(toB64),
+    reportFonts(),
+  ]);
+  const names: Record<string, [string, string]> = { wheelchair: ['wheelchair', 'wheelchairs'], scoop_stretcher: ['scoop stretcher', 'scoop stretchers'], folding_stretcher: ['foldable stretcher', 'foldable stretchers'] };
+  const parts = report.byType.filter((t) => t.inspected).map((t) => `${t.inspected} ${names[t.type]?.[t.inspected === 1 ? 0 : 1] ?? t.label}`);
+  const equipment = parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  const last = report.dates[report.dates.length - 1] ?? q.lastInspected ?? todayISO();
+  const wcc = wccPdf({
+    no, issued: longDate(todayISO()), site: building.name, city: building.city, address: building.address ?? building.city, client: c.customer,
+    month: inspectionMonths(report.dates), total: report.inspected, equipment, po: c.poNumber && c.poNumber !== 'Verbal' ? c.poNumber : '',
+    invoice: q.invoice?.number ?? '', by: report.doneBy.join(', ') || 'Sumit Shah, Ashish Dalal', date: longDate(last),
+  }, { logo, stamp, title, fonts });
+  await upload(c, q, 'site_report', doc.output('blob'), fileName);
+  await upload(c, q, 'wcc', wcc.output('blob'), `${building.city} - ${building.name} - Work Completion Certificate.pdf`);
+}
+
+export function QuarterActions({ c, q, mail, onDone }: { c: Contract; q: QuarterWithDocs; mail: boolean; onDone: () => void }) {
+  const dialogs = useDialogs();
+  const toast = useToast();
+  const [busy, setBusy] = useState('');
+  const run = async (label: string, fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(label);
+    try { await fn(); if (ok) toast(ok); onDone(); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(''); }
+  };
+  const inspected = q.unitsTotal > 0 && q.unitsInspected >= q.unitsTotal;
+  const spocEmails = async () => {
+    const b = c.site && await db.buildings.get(c.site.id);
+    return (b?.contacts ?? []).map((x) => x.email).filter(Boolean).join(', ');
+  };
+  const send = async () => {
+    const to = await dialogs.prompt(mail ? 'Send the WCC and report to (client SPOC email):' : 'Who did you send the WCC to? (email or name)', { initial: await spocEmails(), confirmLabel: mail ? 'Send' : 'Mark as sent' });
+    if (!to) return;
+    if (mail) return run('send', () => api(`/billing/${c.id}/${q.key}/sent`, { method: 'POST', json: { email: true, to, cc: 'thinkhealthcareandsafety@gmail.com' } }), 'WCC sent to the SPOC');
+    return run('send', () => api(`/billing/${c.id}/${q.key}/sent`, { method: 'POST', json: { to } }), 'Marked as sent');
+  };
+  const pickSigned = () => {
+    const input = document.createElement('input'); input.type = 'file'; input.accept = 'application/pdf,image/*';
+    input.onchange = () => { const f = input.files?.[0]; if (f) void run('signed', () => upload(c, q, 'wcc_signed', f, f.name), 'Signed WCC saved'); };
+    input.click();
+  };
+  const invoice = async () => {
+    const ok = await dialogs.confirm(<>Create a <b>draft</b> invoice in Zoho Books for {c.site?.name} {q.label}: ₹{q.amount.toLocaleString('en-IN')} + GST, PO {c.poNumber || '—'}, with the PO, signed WCC and report attached?</>, { confirmLabel: 'Create draft invoice' });
+    if (!ok) return;
+    return run('invoice', async () => {
+      const r = await api<{ number: string; attached?: string[]; failed?: string[] }>(`/billing/${c.id}/${q.key}/invoice`, { method: 'POST', json: { inspectionDate: q.lastInspected ?? todayISO() } });
+      if (r.failed?.length) toast(`Invoice ${r.number} created; not attached: ${r.failed.join('; ')}`, 'err');
+    }, 'Draft invoice created in Zoho');
+  };
+  const btn = (label: string, onClick: () => void, primary = false) => (
+    <Button size="sm" variant={primary ? 'primary' : 'secondary'} onClick={onClick} disabled={!!busy} className="w-full">{busy && label.startsWith(busy) ? '…' : label}</Button>
+  );
+  const docs = [q.docs.report && ['Report', q.docs.report], q.docs.wcc && ['WCC', q.docs.wcc], q.docs.signed && ['Signed WCC', q.docs.signed]].filter(Boolean) as [string, Doc][];
+  return (
+    <div className="mt-2 space-y-1.5">
+      {docs.length > 0 && <div className="flex flex-wrap gap-x-3 text-xs">{docs.map(([l, d]) => <button key={l} className="font-semibold text-brand-700 hover:underline" onClick={() => openDoc(d.id).catch((e) => toast(e.message, 'err'))}>{l}</button>)}</div>}
+      {inspected && !q.invoice && !q.docs.signed && btn(q.docs.wcc ? 'Remake report & WCC' : 'Make report & WCC', () => void run('Make', () => makeDocs(c, q), 'Report and WCC ready'), !q.docs.wcc)}
+      {q.stage === 'report_ready' && btn(mail ? 'Send WCC to SPOC' : 'Mark WCC sent', () => void send(), true)}
+      {q.stage === 'wcc_sent' && btn('Upload signed WCC', pickSigned, true)}
+      {q.stage === 'wcc_sent' && q.alert && mail && btn('Remind SPOC', () => void send())}
+      {q.stage === 'wcc_signed' && btn('Create draft invoice in Zoho', () => void invoice(), true)}
+      {q.invoice && q.stage === 'invoice_drafted' && <a className="block text-xs font-semibold text-brand-700 hover:underline" target="_blank" rel="noreferrer"
+        href={`https://books.zoho.in/app/60016330017#/invoices/${q.invoice.id}`}>Open invoice in Zoho →</a>}
     </div>
   );
 }

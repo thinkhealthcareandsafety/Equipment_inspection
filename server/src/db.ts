@@ -210,6 +210,14 @@ CREATE TABLE IF NOT EXISTS contracts (
 ALTER TABLE contracts ADD COLUMN IF NOT EXISTS match_source text NOT NULL DEFAULT '';
 ALTER TABLE contracts ADD COLUMN IF NOT EXISTS warning text NOT NULL DEFAULT '';
 
+CREATE TABLE IF NOT EXISTS contract_quarters (
+  contract_id text NOT NULL, quarter_key text NOT NULL, wcc_no text, wcc_sent_on text, wcc_sent_to text NOT NULL DEFAULT '',
+  wcc_signed_on text, invoice_id text, invoice_number text, updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (contract_id, quarter_key)
+);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS contract_id text;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS quarter_key text;
+
 CREATE TABLE IF NOT EXISTS app_flags (
   key text PRIMARY KEY, value jsonb, at timestamptz NOT NULL DEFAULT now()
 );

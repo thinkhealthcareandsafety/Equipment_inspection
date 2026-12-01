@@ -7,7 +7,10 @@ import { calendarUrl } from '../services/calendarFeed.ts';
 import { codeMatches, requireAuth, requireRole, scope, teamUser } from '../lib/auth.ts';
 import { commitInventory, previewInventory } from '../services/inventory.ts';
 import { runReminders } from '../services/reminders.ts';
-import { billingOverview, syncContracts } from '../services/billing.ts';
+import { billingOverview, createQuarterInvoice, markWccSent, saveQuarterDoc, sendWccMail, syncContracts, wccNumber } from '../services/billing.ts';
+import { STAMP_PNG_BASE64 } from '../assets/stamp.ts';
+import { config } from '../config.ts';
+import { quarterFromKey } from '@think/shared';
 
 export const api = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -40,6 +43,35 @@ api.get('/billing', async (_req, res, next) => {
 });
 api.post('/billing/sync', async (_req, res) => {
   try { res.json(await syncContracts(await getDb())); } catch (e) { res.status(502).json({ error: (e as Error).message }); }
+});
+const fail = (res: import('express').Response, e: unknown, code = 400) => res.status(code).json({ error: (e as Error).message });
+/** The company stamp with the authorised signature, for the WCC (signed-in users only). */
+api.get('/billing/stamp', (_req, res) => { res.setHeader('Content-Type', 'image/png'); res.setHeader('Cache-Control', 'private, max-age=86400'); res.end(Buffer.from(STAMP_PNG_BASE64, 'base64')); });
+api.get('/billing/mail', (_req, res) => res.json({ enabled: !!config.smtpUrl, from: config.mailFrom }));
+api.post('/billing/:cid/:qk/wcc-number', async (req, res) => {
+  try {
+    const q = quarterFromKey(req.params.qk); if (!q) throw new Error('Unknown quarter');
+    res.json({ no: await wccNumber(await getDb(), req.params.cid, req.params.qk, `${q.fy}-${String((q.fy + 1) % 100).padStart(2, '0')}`) });
+  } catch (e) { fail(res, e); }
+});
+api.post('/billing/:cid/:qk/doc', upload.single('file'), async (req, res) => {
+  try {
+    const kind = String(req.body?.kind ?? '');
+    if (!['site_report', 'wcc', 'wcc_signed'].includes(kind) || !req.file) throw new Error('Choose a file');
+    const id = await saveQuarterDoc(await getDb(), req.params.cid, req.params.qk, kind as 'wcc', { name: req.file.originalname, mime: req.file.mimetype, data: req.file.buffer }, req.user!);
+    res.json({ id });
+  } catch (e) { fail(res, e); }
+});
+api.post('/billing/:cid/:qk/sent', async (req, res) => {
+  try {
+    const to = String(req.body?.to ?? '').trim();
+    if (req.body?.email) await sendWccMail(await getDb(), req.params.cid, req.params.qk, to, String(req.body?.cc ?? ''));
+    else await markWccSent(await getDb(), req.params.cid, req.params.qk, to);
+    res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+api.post('/billing/:cid/:qk/invoice', async (req, res) => {
+  try { res.json(await createQuarterInvoice(await getDb(), req.params.cid, req.params.qk, String(req.body?.inspectionDate ?? ''))); } catch (e) { fail(res, e, 502); }
 });
 
 /** The calendar feed link (see services/calendarFeed.ts). */

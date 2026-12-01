@@ -7,7 +7,7 @@ import {
   defaultEndDate, matchSite, parsePiLine, poKey, quarterOf, quarterLabel, quarterState, splitIntoQuarters, STAGE_LABELS, todayISO, type SiteRef,
 } from '@think/shared';
 import type { Queryable } from '../db.ts';
-import { books, pages, zohoConfigured } from './zohoBooks.ts';
+import { attachToInvoice, books, booksPost, pages, zohoConfigured } from './zohoBooks.ts';
 
 /** The Zoho item(s) billed for equipment inspections ("Annual Inspection JLL"). More can be added in env, comma-separated. */
 const ITEM_IDS = (process.env.ZOHO_INSPECTION_ITEM_IDS ?? '982417000019052645').split(',').map((s) => s.trim()).filter(Boolean);
@@ -68,7 +68,7 @@ export async function syncContracts(db: Queryable): Promise<{ contracts: number;
 
 interface ContractRow {
   id: string; number: string; customer_name: string; building_id: string | null; location_name: string; city: string; tier: number | null;
-  total_equipments: number | null; po_number: string; start_date: string; end_date: string; basic_amount: string; total_amount: string;
+  total_equipments: number | null; po_number: string; start_date: string; building_override: string | null; end_date: string; basic_amount: string; total_amount: string;
   quantity: string; zoho_status: string; invoices: StoredInvoice[]; synced_at: string; match_source: string; warning: string;
 }
 
@@ -82,25 +82,41 @@ export async function billingOverview(db: Queryable, today = todayISO()) {
     `SELECT building_id, asset_id, inspection_date d FROM inspections WHERE status = 'finalized'`)).rows;
   const visits = (await db.query<{ building_id: string; visit_date: string }>(`SELECT building_id, visit_date FROM visits WHERE status <> 'cancelled'`)).rows;
   const synced = (await db.query<{ value: unknown; at: string }>(`SELECT value, at FROM app_flags WHERE key = 'billing_synced'`)).rows[0] ?? null;
+  const qrows = (await db.query<QuarterRow>(`SELECT * FROM contract_quarters`)).rows;
+  const qrec = new Map(qrows.map((r) => [`${r.contract_id}|${r.quarter_key}`, r]));
+  const qdocs = (await db.query<{ id: string; kind: string; contract_id: string; quarter_key: string; file_name: string; created_at: string }>(
+    `SELECT id, kind, contract_id, quarter_key, file_name, created_at FROM documents WHERE contract_id IS NOT NULL AND NOT deleted ORDER BY created_at DESC`)).rows;
 
   const rows = contracts.map((c) => {
     const site = c.building_id ? sites.get(c.building_id) ?? null : null;
     const basic = Number(c.basic_amount);
+    const ours = new Map(qrows.filter((r) => r.contract_id === c.id && r.invoice_id).map((r) => [r.invoice_id!, r.quarter_key]));
     const quarters = splitIntoQuarters(basic, c.start_date).map((q) => {
-      const inv = c.invoices.find((i) => quarterOf(i.date).key === q.quarter.key) ?? null;
+      const rec = qrec.get(`${c.id}|${q.quarter.key}`) ?? null;
+      // An invoice we raised belongs to its quarter; any other goes by its date.
+      const inv = c.invoices.find((i) => ours.get(i.id) === q.quarter.key)
+        ?? c.invoices.find((i) => !ours.has(i.id) && quarterOf(i.date).key === q.quarter.key)
+        ?? (rec?.invoice_id ? { id: rec.invoice_id, number: rec.invoice_number ?? '', date: rec.updated_at.slice(0, 10), status: 'draft', total: 0, balance: 0, emailed: false } : null);
+      const docs = qdocs.filter((d) => d.contract_id === c.id && d.quarter_key === q.quarter.key);
+      const doc = (kind: string) => docs.find((d) => d.kind === kind) ?? null;
       const inQ = (d: string) => d >= q.quarter.from && d <= q.quarter.to;
-      const inspected = site ? new Set(done.filter((x) => x.building_id === site.id && x.d && inQ(x.d)).map((x) => x.asset_id)).size : 0;
+      const inQuarter = site ? done.filter((x) => x.building_id === site.id && x.d && inQ(x.d)) : [];
+      const inspected = new Set(inQuarter.map((x) => x.asset_id)).size;
+      const lastInspected = inQuarter.map((x) => x.d).sort().pop() ?? null;
       const total = site ? unitCount.get(site.id) ?? 0 : 0;
       const st = quarterState({
         visitPlanned: !!site && visits.some((v) => v.building_id === site.id && inQ(String(v.visit_date))),
-        unitsTotal: total, unitsInspected: inspected, reportReady: total > 0 && inspected >= total, wccSentOn: null, wccSignedOn: null,
+        unitsTotal: total, unitsInspected: inspected, reportReady: !!(doc('wcc') && doc('site_report')),
+        wccSentOn: rec?.wcc_sent_on ?? null, wccSignedOn: rec?.wcc_signed_on ?? (doc('wcc_signed') ? doc('wcc_signed')!.created_at.slice(0, 10) : null),
         invoice: inv ? { number: inv.number, date: inv.date, status: inv.status, submittedOn: inv.emailed ? inv.date : null, balance: inv.balance, total: inv.total } : null,
       }, today);
       const expected = Math.round(q.amount * 1.18 * 100) / 100;
       return {
         key: q.quarter.key, label: quarterLabel(q.quarter), from: q.quarter.from, to: q.quarter.to, amount: q.amount,
         stage: st.stage, stageLabel: STAGE_LABELS[st.stage], next: st.next, alert: st.alert, unitsInspected: inspected, unitsTotal: total,
-        invoice: inv, invoiceMismatch: inv && Math.abs(inv.total - expected) > 2 ? `Invoice ₹${inv.total} but this quarter is ₹${expected}` : null,
+        invoice: inv, invoiceMismatch: inv && inv.total && Math.abs(inv.total - expected) > 2 ? `Invoice ₹${inv.total} but this quarter is ₹${expected}` : null,
+        lastInspected, wccNo: rec?.wcc_no ?? null, wccSentTo: rec?.wcc_sent_to ?? '',
+        docs: { report: doc('site_report'), wcc: doc('wcc'), signed: doc('wcc_signed') },
       };
     });
     return {
@@ -111,4 +127,113 @@ export async function billingOverview(db: Queryable, today = todayISO()) {
     };
   });
   return { synced, contracts: rows };
+}
+
+interface QuarterRow { contract_id: string; quarter_key: string; wcc_no: string | null; wcc_sent_on: string | null; wcc_sent_to: string; wcc_signed_on: string | null; invoice_id: string | null; invoice_number: string | null; updated_at: string }
+
+async function upsertQuarter(db: Queryable, contractId: string, qk: string, set: Partial<Omit<QuarterRow, 'contract_id' | 'quarter_key' | 'updated_at'>>) {
+  const cols = Object.keys(set);
+  await db.query(`INSERT INTO contract_quarters (contract_id, quarter_key) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [contractId, qk]);
+  if (cols.length) await db.query(`UPDATE contract_quarters SET ${cols.map((c, i) => `${c} = $${i + 3}`).join(', ')}, updated_at = now() WHERE contract_id = $1 AND quarter_key = $2`,
+    [contractId, qk, ...cols.map((c) => (set as Record<string, unknown>)[c])]);
+}
+
+export async function contractById(db: Queryable, id: string) {
+  const c = (await db.query<ContractRow & { customer_id: string }>(`SELECT * FROM contracts WHERE id = $1`, [id])).rows[0];
+  if (!c) throw new Error('Contract not found');
+  return c;
+}
+
+/** The WCC's running number, given once per site-quarter: THCS/WCC/2026-27/NNN (001-015 were issued by hand on 23 Nov 2026). */
+export async function wccNumber(db: Queryable, contractId: string, qk: string, fyLabelShort: string): Promise<string> {
+  const have = (await db.query<{ wcc_no: string | null }>(`SELECT wcc_no FROM contract_quarters WHERE contract_id = $1 AND quarter_key = $2`, [contractId, qk])).rows[0]?.wcc_no;
+  if (have) return have;
+  const all = (await db.query<{ wcc_no: string }>(`SELECT wcc_no FROM contract_quarters WHERE wcc_no IS NOT NULL`)).rows;
+  const max = Math.max(15, ...all.map((r) => Number(r.wcc_no.split('/').pop()) || 0));
+  const no = `THCS/WCC/${fyLabelShort}/${String(max + 1).padStart(3, '0')}`;
+  await upsertQuarter(db, contractId, qk, { wcc_no: no });
+  return no;
+}
+
+/** A report / WCC / signed WCC for a site-quarter, kept with the site's documents. Signing moves the quarter on. */
+export async function saveQuarterDoc(db: Queryable, contractId: string, qk: string, kind: 'site_report' | 'wcc' | 'wcc_signed', file: { name: string; mime: string; data: Buffer }, by: { id: string; name: string }) {
+  const c = await contractById(db, contractId);
+  const site = c.building_override ?? c.building_id;
+  if (!site) throw new Error('This contract is not matched to a site yet');
+  const b = (await db.query<{ client_id: string }>(`SELECT client_id FROM buildings WHERE id = $1`, [site])).rows[0];
+  await db.query(`UPDATE documents SET deleted = true, seq = nextval('change_seq') WHERE contract_id = $1 AND quarter_key = $2 AND kind = $3 AND NOT deleted`, [contractId, qk, kind]);
+  const id = crypto.randomUUID();
+  await db.query(`INSERT INTO documents (id, client_id, building_id, kind, number, doc_date, note, file_name, mime, size, data, created_by, created_by_name, contract_id, quarter_key)
+    VALUES ($1,$2,$3,$4,'',$5,'',$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [id, b.client_id, site, kind, todayISO(), file.name, file.mime, file.data.length, file.data, by.id, by.name, contractId, qk]);
+  if (kind === 'wcc_signed') await upsertQuarter(db, contractId, qk, { wcc_signed_on: todayISO() });
+  return id;
+}
+
+export async function markWccSent(db: Queryable, contractId: string, qk: string, to: string) {
+  await upsertQuarter(db, contractId, qk, { wcc_sent_on: todayISO(), wcc_sent_to: to });
+}
+
+/**
+ * The quarter's draft invoice in Zoho Books, from the PI: same item, a quarter of the yearly amount, the PO number and
+ * the inspection date; the PO, signed WCC and report attached so the Invoice Converter can merge them into one PDF.
+ * Draft only: accounts review it, sign it and push the e-invoice from the Invoice Converter.
+ */
+export async function createQuarterInvoice(db: Queryable, contractId: string, qk: string, inspectionDate: string) {
+  const c = await contractById(db, contractId);
+  const rec = (await db.query<QuarterRow>(`SELECT * FROM contract_quarters WHERE contract_id = $1 AND quarter_key = $2`, [contractId, qk])).rows[0];
+  if (rec?.invoice_id) return { id: rec.invoice_id, number: rec.invoice_number ?? '', existing: true };
+  const q = splitIntoQuarters(Number(c.basic_amount), c.start_date).find((x) => x.quarter.key === qk);
+  if (!q) throw new Error('That quarter is not part of this contract');
+  const so = (await books<{ salesorder: Record<string, any> }>(`/salesorders/${contractId}`)).salesorder;
+  const line = (so.line_items as any[]).find((l) => ITEM_IDS.includes(l.item_id)) ?? so.line_items[0];
+  const canLink = Number(line.quantity_invoiced ?? 0) < Number(line.quantity ?? 1);
+  const month = new Date(`${inspectionDate}T00:00:00Z`).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const body = {
+    customer_id: so.customer_id, reference_number: so.salesorder_number, date: todayISO(), place_of_supply: so.place_of_supply,
+    location_id: so.location_id, salesperson_id: so.salesperson_id || undefined,
+    line_items: [{
+      item_id: line.item_id, ...(canLink ? { salesorder_item_id: line.line_item_id } : {}),
+      description: `${String(line.description ?? '').trim()}\nQuarterly inspection – ${month}`, quantity: 1, rate: q.amount,
+      tax_id: line.tax_id, hsn_or_sac: line.hsn_or_sac,
+    }],
+    custom_fields: [{ api_name: 'cf_purchase_order_number', value: c.po_number }, { api_name: 'cf_training_date', value: inspectionDate }],
+    notes: so.notes, terms: so.terms,
+  };
+  const inv = (await booksPost<{ invoice: { invoice_id: string; invoice_number: string } }>('/invoices', body)).invoice;
+  await upsertQuarter(db, contractId, qk, { invoice_id: inv.invoice_id, invoice_number: inv.invoice_number });
+  // Attach the PO, the signed WCC and the report (whatever the site has).
+  const site = c.building_override ?? c.building_id;
+  const files = (await db.query<{ kind: string; file_name: string; mime: string; data: Uint8Array }>(
+    `SELECT kind, file_name, mime, data FROM documents WHERE NOT deleted AND data IS NOT NULL AND (
+       (kind = 'purchase_order' AND building_id = $1) OR (contract_id = $2 AND quarter_key = $3 AND kind IN ('wcc_signed', 'site_report')))
+     ORDER BY CASE kind WHEN 'purchase_order' THEN 1 WHEN 'wcc_signed' THEN 2 ELSE 3 END, created_at DESC`, [site, contractId, qk])).rows;
+  const seen = new Set<string>(); const attached: string[] = []; const failed: string[] = [];
+  for (const f of files) {
+    if (seen.has(f.kind)) continue; seen.add(f.kind);
+    try { await attachToInvoice(inv.invoice_id, f.file_name || `${f.kind}.pdf`, f.mime || 'application/pdf', f.data); attached.push(f.kind); }
+    catch (e) { failed.push(`${f.kind}: ${(e as Error).message}`); }
+  }
+  return { id: inv.invoice_id, number: inv.invoice_number, attached, failed, existing: false };
+}
+
+/** Email the WCC (and the report) to the site SPOC from the team mailbox (SMTP_URL / MAIL_FROM), CC the sender. */
+export async function sendWccMail(db: Queryable, contractId: string, qk: string, to: string, cc: string) {
+  const { config } = await import('../config.ts');
+  if (!config.smtpUrl) throw new Error('Email is not set up yet (SMTP_URL)');
+  const nodemailer = (await import('nodemailer')).default;
+  const c = await contractById(db, contractId);
+  const site = c.building_override ?? c.building_id;
+  const b = (await db.query<{ name: string; city: string }>(`SELECT name, city FROM buildings WHERE id = $1`, [site])).rows[0];
+  const files = (await db.query<{ kind: string; file_name: string; mime: string; data: Uint8Array }>(
+    `SELECT kind, file_name, mime, data FROM documents WHERE contract_id = $1 AND quarter_key = $2 AND kind IN ('wcc', 'site_report') AND NOT deleted ORDER BY kind DESC`, [contractId, qk])).rows;
+  if (!files.some((f) => f.kind === 'wcc')) throw new Error('Make the WCC first');
+  await nodemailer.createTransport(config.smtpUrl).sendMail({
+    from: config.mailFrom, to, cc: cc || undefined,
+    subject: `Work Completion Certificate – ${b.name}, ${b.city} – for signature`,
+    text: `Dear Sir / Madam,\n\nPlease find attached the Work Completion Certificate for the emergency equipment inspection at ${b.name}, ${b.city}` +
+      `${c.po_number ? ` (PO ${c.po_number})` : ''}, along with the inspection report.\n\nKindly sign and stamp the certificate and send the signed copy back to us by reply to this email.\n\nRegards,\nThink Health Care and Safety\n+91 98231 01908`,
+    attachments: files.map((f) => ({ filename: f.file_name, content: Buffer.from(f.data), contentType: f.mime })),
+  });
+  await markWccSent(db, contractId, qk, to);
 }

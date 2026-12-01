@@ -26,8 +26,24 @@ async function asJpeg(url: string, max = 420): Promise<string | undefined> {
   } catch { return undefined; }
 }
 
+/** Manrope as base64 TTFs for jsPDF (shared with the WCC). */
+export async function reportFonts() {
+  const ttf = async (w: number) => {
+    const b = new Uint8Array(await (await fetch(`/fonts/Manrope-${w}.ttf`)).arrayBuffer());
+    let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  const [regular, bold, heavy] = await Promise.all([ttf(500), ttf(700), ttf(800)]);
+  return { regular, bold, heavy };
+}
+
 export async function downloadSiteReport(building: Building): Promise<void> {
-  const q = quarterOf();
+  const { doc, fileName } = await buildSiteReportPdf(building, quarterOf());
+  doc.save(fileName);
+}
+
+/** The site's report for one quarter as a jsPDF document (the Billing page uploads it; the site page downloads it). */
+export async function buildSiteReportPdf(building: Building, q: { from: string; to: string }) {
   const [client, floors, assets, inspections, templates] = await Promise.all([
     db.clients.get(building.clientId), db.floors.where('buildingId').equals(building.id).toArray(),
     db.assets.where('buildingId').equals(building.id).toArray(), db.inspections.where('buildingId').equals(building.id).toArray(),
@@ -39,12 +55,7 @@ export async function downloadSiteReport(building: Building): Promise<void> {
   if (!r.inspected) throw new Error(`Nothing inspected at ${building.name} yet this quarter`);
 
   const img: ReportImages = { types: {}, products: {} };
-  const ttf = async (w: number) => {
-    const b = new Uint8Array(await (await fetch(`/fonts/Manrope-${w}.ttf`)).arrayBuffer());
-    let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
-    return btoa(bin);
-  };
-  try { const [regular, bold, heavy] = await Promise.all([ttf(500), ttf(700), ttf(800)]); img.fonts = { regular, bold, heavy }; } catch { /* falls back to Helvetica */ }
+  try { img.fonts = await reportFonts(); } catch { /* falls back to Helvetica */ }
   const keys = [...new Set([...r.failedRows.flatMap((u) => u.photoKeys), ...r.byType.flatMap((t) => t.photoKeys)])];
   await Promise.all([
     ...TYPES.map(async (type) => { const d = await asJpeg(`/equipment/photo-${type}.jpg`); if (d) img.types[type] = d; }),
@@ -54,5 +65,5 @@ export async function downloadSiteReport(building: Building): Promise<void> {
       if (d) img.products![k] = d;
     }),
   ]);
-  siteReportPdf(r, inspectionMonths(r.dates), img, COMMENTS[building.name]).save(`${building.city} - ${building.name} - Equipment Inspection Report.pdf`);
+  return { doc: siteReportPdf(r, inspectionMonths(r.dates), img, COMMENTS[building.name]), report: r, fileName: `${building.city} - ${building.name} - Equipment Inspection Report.pdf` };
 }

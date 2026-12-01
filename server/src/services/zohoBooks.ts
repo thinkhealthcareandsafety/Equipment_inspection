@@ -42,3 +42,25 @@ export async function pages<T>(path: string, key: string, params: Record<string,
   }
   return out;
 }
+
+/** POST JSON to Books (e.g. create an invoice). */
+export async function booksPost<T = Record<string, unknown>>(path: string, body: unknown): Promise<T> {
+  const q = new URLSearchParams({ organization_id: process.env.ZOHO_BOOKS_ORG_ID ?? '' });
+  const res = await fetch(`${API}${path}?${q}`, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { Authorization: `Zoho-oauthtoken ${await accessToken()}`, 'Content-Type': 'application/json' },
+  });
+  const j = (await res.json()) as T & { code?: number; message?: string };
+  if (!res.ok || (j.code !== undefined && j.code !== 0)) throw new Error(`Zoho Books ${path}: ${j.message ?? res.status}`);
+  return j;
+}
+
+/** Attach a file to an invoice (one file per call). */
+export async function attachToInvoice(invoiceId: string, fileName: string, mime: string, data: Uint8Array) {
+  const q = new URLSearchParams({ organization_id: process.env.ZOHO_BOOKS_ORG_ID ?? '', can_send_in_email: 'true' });
+  const form = new FormData();
+  form.append('attachment', new Blob([new Uint8Array(data)], { type: mime }), fileName);
+  const res = await fetch(`${API}/invoices/${invoiceId}/attachment?${q}`, { method: 'POST', body: form, headers: { Authorization: `Zoho-oauthtoken ${await accessToken()}` } });
+  const j = (await res.json()) as { code?: number; message?: string };
+  if (!res.ok || (j.code !== undefined && j.code !== 0)) throw new Error(`Zoho attachment ${fileName}: ${j.message ?? res.status}`);
+}
