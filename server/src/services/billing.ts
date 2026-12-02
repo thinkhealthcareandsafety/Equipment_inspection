@@ -4,7 +4,7 @@
  * Zoho invoices raised against that PI. Read-only towards Zoho in this step.
  */
 import {
-  defaultEndDate, matchSite, parsePiLine, poKey, quarterOf, quarterLabel, quarterState, splitIntoQuarters, STAGE_LABELS, todayISO, type SiteRef,
+  defaultEndDate, invoiceFileKinds, matchSite, parsePiLine, poKey, quarterOf, quarterLabel, quarterState, splitIntoQuarters, STAGE_LABELS, todayISO, type SiteRef,
 } from '@think/shared';
 import type { Queryable } from '../db.ts';
 import { attachToInvoice, books, booksPdf, booksPost, pages, zohoConfigured } from './zohoBooks.ts';
@@ -20,7 +20,14 @@ interface ZohoInvoice {
 }
 /** The e-invoice (IRN) as Zoho reports it: pushed to the GST portal with an acknowledgement, or not yet. */
 export interface EInvoice { status: string; label: string; ack: string; ackDate: string; irn: string }
-interface StoredInvoice { id: string; number: string; date: string; dueDate?: string; status: string; total: number; balance: number; emailed: boolean; einvoice?: EInvoice | null }
+/** A file attached to the invoice in Zoho Books. */
+export interface ZohoFile { id: string; name: string }
+interface StoredInvoice { id: string; number: string; date: string; dueDate?: string; status: string; total: number; balance: number; emailed: boolean; einvoice?: EInvoice | null; files?: ZohoFile[] }
+const filesOf = (docs: unknown): ZohoFile[] => (Array.isArray(docs) ? docs : []).map((d: any) => ({ id: String(d.document_id), name: String(d.file_name ?? '') }));
+/** The files on one Zoho invoice. */
+async function invoiceFiles(id: string): Promise<ZohoFile[]> {
+  return filesOf((await books<{ invoice: { documents?: unknown } }>(`/invoices/${id}`)).invoice.documents);
+}
 const einvoiceOf = (i: ZohoInvoice): EInvoice | null => {
   const e = i.einvoice_details;
   if (!e?.status) return null;
@@ -57,7 +64,12 @@ export async function syncContracts(db: Queryable): Promise<{ contracts: number;
     const warning = byPo && site && byName?.id !== site.id
       ? `Zoho PI says "${info.locationName}${info.city ? ', ' + info.city : ''}" but its PO is for ${site.name}, ${site.city}` : '';
     const start = String(cf.cf_purchase_order_date_unformatted || d.date);
-    const stored: StoredInvoice[] = invs.map((i) => ({ id: i.invoice_id, number: i.invoice_number, date: i.date, dueDate: i.due_date, status: i.status, total: i.total, balance: i.balance, emailed: !!i.is_emailed, einvoice: einvoiceOf(i) }));
+    const stored: StoredInvoice[] = [];
+    for (const i of invs) {
+      // The files accountants attached in Books (PO, signed WCC, report…), so the app shows what JLL will get.
+      const files = (i as { has_attachment?: boolean }).has_attachment ? await invoiceFiles(i.invoice_id).catch(() => []) : [];
+      stored.push({ id: i.invoice_id, number: i.invoice_number, date: i.date, dueDate: i.due_date, status: i.status, total: i.total, balance: i.balance, emailed: !!i.is_emailed, einvoice: einvoiceOf(i), files });
+    }
     await db.query(
       `INSERT INTO contracts (id, number, customer_id, customer_name, building_id, location_name, city, tier, total_equipments, po_number, po_date, pi_date,
          start_date, end_date, basic_amount, total_amount, quantity, zoho_status, invoices, match_source, warning, synced_at)
@@ -141,7 +153,7 @@ export async function billingOverview(db: Queryable, today = todayISO()) {
       // An invoice we raised belongs to its quarter; any other goes by its date.
       const inv = c.invoices.find((i) => ours.get(i.id) === q.quarter.key)
         ?? c.invoices.find((i) => !ours.has(i.id) && quarterOf(i.date).key === q.quarter.key)
-        ?? (rec?.invoice_id ? { id: rec.invoice_id, number: rec.invoice_number ?? '', date: rec.updated_at.slice(0, 10), status: 'draft', total: 0, balance: 0, emailed: false, einvoice: null } : null);
+        ?? (rec?.invoice_id ? { id: rec.invoice_id, number: rec.invoice_number ?? '', date: rec.updated_at.slice(0, 10), status: 'draft', total: 0, balance: 0, emailed: false, einvoice: null, files: [] } : null);
       const docs = qdocs.filter((d) => d.contract_id === c.id && d.quarter_key === q.quarter.key);
       const doc = (kind: string) => docs.find((d) => d.kind === kind) ?? null;
       const inQ = (d: string) => d >= q.quarter.from && d <= q.quarter.to;
@@ -153,13 +165,14 @@ export async function billingOverview(db: Queryable, today = todayISO()) {
         visitPlanned: !!site && visits.some((v) => v.building_id === site.id && inQ(String(v.visit_date))),
         unitsTotal: total, unitsInspected: inspected, reportReady: !!(doc('wcc') && doc('site_report')),
         wccSentOn: rec?.wcc_sent_on ?? null, wccSignedOn: rec?.wcc_signed_on ?? (doc('wcc_signed') ? doc('wcc_signed')!.created_at.slice(0, 10) : null),
-        invoice: inv ? { number: inv.number, date: inv.date, status: inv.status, submittedOn: inv.emailed ? inv.date : null, balance: inv.balance, total: inv.total } : null,
+        invoice: inv ? { number: inv.number, date: inv.date, status: inv.status, submittedOn: rec?.invoice_sent_on ?? (inv.emailed ? inv.date : null), balance: inv.balance, total: inv.total } : null,
       }, today);
       const expected = Math.round(q.amount * 1.18 * 100) / 100;
       return {
         key: q.quarter.key, label: quarterLabel(q.quarter), from: q.quarter.from, to: q.quarter.to, amount: q.amount,
         stage: st.stage, stageLabel: STAGE_LABELS[st.stage], next: st.next, alert: st.alert, unitsInspected: inspected, unitsTotal: total,
         invoice: inv, invoiceMismatch: inv && inv.total && Math.abs(inv.total - expected) > 2 ? `Invoice ₹${inv.total} but this quarter is ₹${expected}` : null,
+        invoiceSentOn: rec?.invoice_sent_on ?? null, invoiceSentBy: rec?.invoice_sent_by ?? null,
         lastInspected, wccNo: rec?.wcc_no ?? null, wccSentTo: rec?.wcc_sent_to ?? '', wccSentOn: rec?.wcc_sent_on ?? null,
         wccSignedOn: rec?.wcc_signed_on ?? (doc('wcc_signed') ? doc('wcc_signed')!.created_at.slice(0, 10) : null),
         docs: { report: doc('site_report'), wcc: doc('wcc'), signed: doc('wcc_signed') },
@@ -177,7 +190,7 @@ export async function billingOverview(db: Queryable, today = todayISO()) {
   return { synced, contracts: rows };
 }
 
-interface QuarterRow { contract_id: string; quarter_key: string; wcc_no: string | null; wcc_sent_on: string | null; wcc_sent_to: string; wcc_signed_on: string | null; invoice_id: string | null; invoice_number: string | null; updated_at: string }
+interface QuarterRow { contract_id: string; quarter_key: string; invoice_sent_on?: string | null; invoice_sent_by?: string | null; wcc_no: string | null; wcc_sent_on: string | null; wcc_sent_to: string; wcc_signed_on: string | null; invoice_id: string | null; invoice_number: string | null; updated_at: string }
 
 async function upsertQuarter(db: Queryable, contractId: string, qk: string, set: Partial<Omit<QuarterRow, 'contract_id' | 'quarter_key' | 'updated_at'>>) {
   const cols = Object.keys(set);
@@ -218,6 +231,57 @@ export async function saveQuarterDoc(db: Queryable, contractId: string, qk: stri
     [id, b.client_id, site, kind, todayISO(), file.name, file.mime, file.data.length, file.data, by.id, by.name, contractId, qk]);
   if (kind === 'wcc_signed') await upsertQuarter(db, contractId, qk, { wcc_signed_on: todayISO() });
   return id;
+}
+
+/**
+ * The quarter's invoice went to JLL (Mam, 2 Dec 2026: "give an option of invoice marked as sent"). A draft in Zoho is
+ * marked Sent there too, so Books and the app agree; the date is kept for the 10-day rule and the tracker.
+ */
+export async function markInvoiceSent(db: Queryable, contractId: string, qk: string, on: string, by: string) {
+  const q = (await billingOverview(db)).contracts.find((c) => c.id === contractId)?.quarters.find((x) => x.key === qk);
+  if (!q?.invoice) throw new Error('This quarter has no invoice yet');
+  let zoho = '';
+  if (q.invoice.status === 'draft' && zohoConfigured()) {
+    await booksPost(`/invoices/${q.invoice.id}/status/sent`, {});
+    zoho = 'marked Sent in Zoho';
+    await db.query(`UPDATE contracts SET invoices = (SELECT jsonb_agg(CASE WHEN x->>'id' = $2 THEN jsonb_set(x, '{status}', '"sent"') ELSE x END) FROM jsonb_array_elements(invoices) x) WHERE id = $1`, [contractId, q.invoice.id]);
+  }
+  await upsertQuarter(db, contractId, qk, { invoice_sent_on: on, invoice_sent_by: by });
+  return { ok: true, zoho };
+}
+
+/**
+ * Books ⇄ app (Mam, 2 Dec 2026: "sync Books attachment and our app"): every paper the app holds for the quarter — the
+ * PO, the signed WCC (else the WCC) and the report — goes onto the Zoho invoice if it is not there yet (by file name),
+ * and the invoice's file list is read back so both sides show the same set.
+ */
+export async function syncInvoiceFiles(db: Queryable, contractId: string, qk: string) {
+  const c = await contractById(db, contractId);
+  const q = (await billingOverview(db)).contracts.find((x) => x.id === contractId)?.quarters.find((x) => x.key === qk);
+  if (!q?.invoice?.id) throw new Error('This quarter has no invoice in Zoho yet');
+  const invoiceId = q.invoice.id;
+  const site = c.building_override ?? c.building_id;
+  const ours = (await db.query<{ kind: string; file_name: string; mime: string; data: Uint8Array }>(
+    `SELECT DISTINCT ON (kind) kind, file_name, mime, data FROM documents WHERE NOT deleted AND data IS NOT NULL AND (
+       (kind = 'purchase_order' AND building_id = $1) OR (contract_id = $2 AND quarter_key = $3 AND kind IN ('wcc_signed', 'wcc', 'site_report')))
+     ORDER BY kind, created_at DESC`, [site, contractId, qk])).rows;
+  const wanted = ours.filter((f) => !(f.kind === 'wcc' && ours.some((x) => x.kind === 'wcc_signed')));
+  const have = await invoiceFiles(invoiceId);
+  const kinds = new Set(have.flatMap((h) => invoiceFileKinds(h.name)));
+  const b = site ? (await db.query<{ name: string; city: string }>(`SELECT name, city FROM buildings WHERE id = $1`, [site])).rows[0] : null;
+  const attached: string[] = []; const failed: string[] = [];
+  for (const f of wanted) {
+    // Accounts name files their own way, so a paper counts as there when Zoho already has one of its kind.
+    const there = f.kind === 'purchase_order' ? kinds.has('po') : f.kind === 'site_report' ? kinds.has('report')
+      : f.kind === 'wcc' ? kinds.has('wcc') || kinds.has('wcc_signed') : kinds.has('wcc_signed');
+    if (there) continue;
+    const name = f.kind === 'wcc_signed' && b ? `${b.city} - ${b.name} - Work Completion Certificate - signed.pdf` : f.file_name || `${f.kind}.pdf`;
+    try { await attachToInvoice(invoiceId, name, f.mime || 'application/pdf', f.data); attached.push(name); } catch (e) { failed.push(`${name}: ${(e as Error).message}`); }
+  }
+  const files = attached.length ? await invoiceFiles(invoiceId) : have;
+  await db.query(`UPDATE contracts SET invoices = (SELECT jsonb_agg(CASE WHEN x->>'id' = $2 THEN jsonb_set(x, '{files}', $3::jsonb) ELSE x END) FROM jsonb_array_elements(invoices) x) WHERE id = $1`,
+    [contractId, invoiceId, JSON.stringify(files)]);
+  return { attached, failed, files };
 }
 
 export async function markWccSent(db: Queryable, contractId: string, qk: string, to: string) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultEndDate, matchSite, parsePiLine, quarterState, splitIntoQuarters, type QuarterFacts, type SiteRef } from './index.ts';
+import { defaultEndDate, invoiceFileKinds, matchSite, parsePiLine, quarterState, splitIntoQuarters, type QuarterFacts, type SiteRef } from './index.ts';
 
 const SITES: SiteRef[] = [
   { id: '1', name: 'ETV Parcel 9', city: 'Bengaluru' }, { id: '2', name: 'ETV 8D', city: 'Bengaluru' }, { id: '3', name: 'ETV Parcel 5', city: 'Bengaluru' },
@@ -60,4 +60,13 @@ test('PO numbers match however they were typed', async () => {
   assert.equal(poKey('6572850 - OP - 4470300046'), poKey('4470300046'));
   assert.equal(poKey('6566790-OP-4470300005'), '4470300005');
   assert.equal(poKey(''), '');
+});
+
+test('invoice files are recognised by name', () => {
+  assert.deepEqual(invoiceFileKinds('PO - 2026-01-553.pdf'), ['po']);
+  assert.deepEqual(invoiceFileKinds('6567134.pdf'), ['po']);
+  assert.deepEqual(invoiceFileKinds('Invoice 2026-01-593 signed.pdf'), ['invoice']);
+  assert.deepEqual(invoiceFileKinds('WCC_ThinkHealthcareSafety_6570080_Equipment Inspection Report_ETV_5_Bengaluru.pdf'), ['wcc', 'report']);
+  assert.deepEqual(invoiceFileKinds('Bengaluru - Windsor - Work Completion Certificate - signed 30 Nov 2026.pdf'), ['wcc_signed']);
+  assert.deepEqual(invoiceFileKinds('25112026-200640_ETV_8D_Bengaluru.pdf'), []);
 });

@@ -71,7 +71,7 @@ export function reportQuarter(f: Pick<ReportFilters, 'period' | 'quarterKey'>, t
 
 export function periodLabel(p: Period, today = todayISO(), quarterKey?: string): string {
   const picked = quarterKey ? quarterFromKey(quarterKey) : null;
-  if (picked) return `${quarterLabel(picked)} · ${fyLabel(picked)}`;
+  if (picked) return quarterLabel(picked);
   const now = quarterOf(today);
   if (p === 'quarter') return `${quarterLabel(now)} · this quarter`;
   if (p === 'last_quarter') return `${quarterLabel(shiftQuarter(now, -1))} · last quarter`;

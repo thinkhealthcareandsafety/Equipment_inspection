@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS contract_quarters (
   wcc_signed_on text, invoice_id text, invoice_number text, updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (contract_id, quarter_key)
 );
+ALTER TABLE contract_quarters ADD COLUMN IF NOT EXISTS invoice_sent_on text;
+ALTER TABLE contract_quarters ADD COLUMN IF NOT EXISTS invoice_sent_by text;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS contract_id text;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS quarter_key text;
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS closed boolean NOT NULL DEFAULT false;

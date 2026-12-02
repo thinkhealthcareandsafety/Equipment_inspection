@@ -65,6 +65,14 @@ export async function attachToInvoice(invoiceId: string, fileName: string, mime:
   if (!res.ok || (j.code !== undefined && j.code !== 0)) throw new Error(`Zoho attachment ${fileName}: ${j.message ?? res.status}`);
 }
 
+/** A file kept on a Books record (e.g. an invoice attachment), with its type. */
+export async function booksFile(path: string): Promise<{ data: Uint8Array; type: string }> {
+  const q = new URLSearchParams({ organization_id: process.env.ZOHO_BOOKS_ORG_ID ?? '' });
+  const res = await fetch(`${API}${path}?${q}`, { headers: { Authorization: `Zoho-oauthtoken ${await accessToken()}` } });
+  if (!res.ok) throw new Error(`Zoho Books file ${path}: ${res.status}`);
+  return { data: new Uint8Array(await res.arrayBuffer()), type: res.headers.get('content-type') ?? 'application/octet-stream' };
+}
+
 /** A Books document as PDF bytes, e.g. booksPdf('/invoices/123'). */
 export async function booksPdf(path: string): Promise<Uint8Array> {
   const q = new URLSearchParams({ organization_id: process.env.ZOHO_BOOKS_ORG_ID ?? '', accept: 'pdf' });

@@ -26,7 +26,7 @@ function make(statuses: Partial<Record<number, CheckStatus>>, remarks: Record<nu
 test('quarters follow the Indian financial year (Q3 = Oct-Dec)', () => {
   const q = quarterOf('2026-11-04');
   assert.deepEqual([q.key, q.n, q.from, q.to], ['2026-Q3', 3, '2026-10-01', '2026-12-31']);
-  assert.equal(quarterLabel(q), 'Q3 · Oct–Dec 2026');
+  assert.equal(quarterLabel(q), 'Q4 · Oct–Dec 2026');
   assert.equal(fyLabel(q), 'FY 2026-27');
   const q4 = shiftQuarter(q, 1);
   assert.deepEqual([q4.key, q4.from, q4.to], ['2026-Q4', '2027-01-01', '2027-03-31']);
@@ -46,7 +46,7 @@ test('one inspection per unit per quarter; failed units can always be re-tested'
   const done = { lastInspectionDate: '2026-11-04', status: 'in_service' as const };
   const lock = quarterLock(done, '2026-11-20')!;
   assert.equal(lock.opens.from, '2027-01-01');
-  assert.match(lockMessage('JLL-BB-WC-001', lock), /done for Q3 .* Q4 inspection opens on 01 Jan 2027/);
+  assert.match(lockMessage('JLL-BB-WC-001', lock), /done for Q4 .* Q1 inspection opens on 01 Jan 2027/);
   assert.equal(quarterLock(done, '2027-01-01'), null, 'Q4 opens on 1 Jan');
   assert.equal(quarterLock({ ...done, status: 'out_of_service' }, '2026-11-20'), null);
   assert.equal(quarterLock({ ...done, status: 'retest_required' }, '2026-11-20'), null);

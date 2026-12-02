@@ -53,10 +53,15 @@ export function quarterMonths(q: Quarter): string {
 }
 /** "FY 2026-27" */
 export const fyLabel = (q: Quarter) => `FY ${q.fy}-${pad((q.fy + 1) % 100)}`;
-/** "Q3 · Oct–Dec 2026" */
-export const quarterLabel = (q: Quarter) => `Q${q.n} · ${quarterMonths(q)}`;
-/** "Q3" */
-export const quarterName = (q: Quarter) => `Q${q.n}`;
+/**
+ * The quarter's number as people say it (Mam, 2 Dec 2026: Oct–Dec is "Q4"): calendar quarters, Jan–Mar Q1 … Oct–Dec Q4.
+ * Keys stay on the financial year ("2026-Q3" = Oct–Dec 2026) so stored data does not move.
+ */
+export const calendarQuarter = (q: Quarter) => (q.n % 4) + 1;
+/** "Q4 · Oct–Dec 2026" */
+export const quarterLabel = (q: Quarter) => `Q${calendarQuarter(q)} · ${quarterMonths(q)}`;
+/** "Q4" */
+export const quarterName = (q: Quarter) => `Q${calendarQuarter(q)}`;
 
 export const inQuarter = (iso: string | null | undefined, q: Quarter) => !!iso && iso.slice(0, 10) >= q.from && iso.slice(0, 10) <= q.to;
 

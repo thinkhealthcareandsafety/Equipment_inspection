@@ -132,3 +132,18 @@ export function poKey(po: string | null | undefined): string {
   const compact = (po ?? '').replace(/\s+/g, '');
   return compact.match(/(\d{10})$/)?.[1] ?? compact.toLowerCase();
 }
+
+/**
+ * What a file on a Zoho invoice is, from its name (accounts name them their own way: "PO - 2026-01-553.pdf",
+ * "6567134.pdf", "WCC_…_Equipment Inspection Report_…pdf", "Invoice 2026-01-593 signed.pdf").
+ */
+export type InvoiceFileKind = 'po' | 'wcc' | 'wcc_signed' | 'report' | 'invoice';
+export function invoiceFileKinds(name: string): InvoiceFileKind[] {
+  const n = name.toLowerCase();
+  const out: InvoiceFileKind[] = [];
+  if (/^invoice\b|tax invoice/.test(n)) return ['invoice'];
+  if (/(^|[^a-z])po([^a-z]|$)|purchase.?order|^\d{6,7}(-op-\d{10})?\.pdf$/.test(n)) out.push('po');
+  if (/wcc|completion/.test(n)) out.push(/signed/.test(n) ? 'wcc_signed' : 'wcc');
+  if (/report/.test(n)) out.push('report');
+  return out;
+}

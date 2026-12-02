@@ -278,7 +278,7 @@ export function Reports() {
           </ul>
         ))}
       </Card>
-      <p className="mt-3 px-1 text-[13px] leading-relaxed text-slate-500">"Done" means inspected in {quarterLabel(report.quarter)}. Every unit is inspected once a quarter (Q1 Apr–Jun, Q2 Jul–Sep, Q3 Oct–Dec, Q4 Jan–Mar). <strong>PDF report</strong> is the full report for {place} to send the client; <strong>Excel</strong> downloads the list on screen.</p>
+      <p className="mt-3 px-1 text-[13px] leading-relaxed text-slate-500">"Done" means inspected in {quarterLabel(report.quarter)}. Every unit is inspected once a quarter (Q1 Jan–Mar, Q2 Apr–Jun, Q3 Jul–Sep, Q4 Oct–Dec). <strong>PDF report</strong> is the full report for {place} to send the client; <strong>Excel</strong> downloads the list on screen.</p>
 
       <PlaceSheet open={picker === 'place'} onClose={() => setPicker(null)} data={data} city={city} buildingId={buildingId}
         onPick={(patch) => { set({ city: '', buildingId: '', floorId: '', ...patch }); setPicker(null); }} />

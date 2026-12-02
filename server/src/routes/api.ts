@@ -7,7 +7,8 @@ import { calendarUrl } from '../services/calendarFeed.ts';
 import { codeMatches, requireAuth, requireRole, scope, teamUser } from '../lib/auth.ts';
 import { commitInventory, previewInventory } from '../services/inventory.ts';
 import { runReminders } from '../services/reminders.ts';
-import { addManualContract, billingOverview, createQuarterInvoice, markWccSent, quarterBundle, saveQuarterDoc, sendWccMail, syncContracts, wccNumber } from '../services/billing.ts';
+import { booksFile } from '../services/zohoBooks.ts';
+import { addManualContract, billingOverview, createQuarterInvoice, markInvoiceSent, markWccSent, syncInvoiceFiles, quarterBundle, saveQuarterDoc, sendWccMail, syncContracts, wccNumber } from '../services/billing.ts';
 import { STAMP_PNG_BASE64 } from '../assets/stamp.ts';
 import { collectSignedWccs } from '../services/signedWcc.ts';
 import { config } from '../config.ts';
@@ -70,8 +71,12 @@ api.post('/billing/:cid/:qk/doc', upload.single('file'), async (req, res) => {
   try {
     const kind = String(req.body?.kind ?? '');
     if (!['site_report', 'wcc', 'wcc_signed'].includes(kind) || !req.file) throw new Error('Choose a file');
-    const id = await saveQuarterDoc(await getDb(), req.params.cid, req.params.qk, kind as 'wcc', { name: req.file.originalname, mime: req.file.mimetype, data: req.file.buffer }, req.user!);
-    res.json({ id });
+    const db = await getDb();
+    const id = await saveQuarterDoc(db, req.params.cid, req.params.qk, kind as 'wcc', { name: req.file.originalname, mime: req.file.mimetype, data: req.file.buffer }, req.user!);
+    // Once the quarter has its Zoho invoice, a new signed WCC or report goes onto it straight away.
+    let zoho: Awaited<ReturnType<typeof syncInvoiceFiles>> | null = null;
+    if (kind !== 'wcc') zoho = await syncInvoiceFiles(db, req.params.cid, req.params.qk).catch(() => null);
+    res.json({ id, zoho: zoho ? { attached: zoho.attached } : null });
   } catch (e) { fail(res, e); }
 });
 api.post('/billing/:cid/:qk/sent', async (req, res) => {
@@ -90,6 +95,23 @@ api.get('/billing/:cid/:qk/bundle', async (req, res) => {
     res.setHeader('X-Parts', b.parts.join(','));
     res.end(Buffer.from(b.pdf));
   } catch (e) { fail(res, e); }
+});
+api.post('/billing/:cid/:qk/invoice-sent', async (req, res) => {
+  try {
+    const on = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.on)) ? String(req.body.on) : new Date().toISOString().slice(0, 10);
+    res.json(await markInvoiceSent(await getDb(), req.params.cid, req.params.qk, on, req.user!.name));
+  } catch (e) { fail(res, e, 502); }
+});
+api.post('/billing/:cid/:qk/zoho-files', async (req, res) => {
+  try { res.json(await syncInvoiceFiles(await getDb(), req.params.cid, req.params.qk)); } catch (e) { fail(res, e, 502); }
+});
+/** Open a file attached to a Zoho invoice. */
+api.get('/billing/zoho-file/:inv/:doc', async (req, res) => {
+  try {
+    if (!/^\d+$/.test(req.params.inv) || !/^\d+$/.test(req.params.doc)) throw new Error('Bad file');
+    const f = await booksFile(`/invoices/${req.params.inv}/documents/${req.params.doc}`);
+    res.setHeader('Content-Type', f.type); res.setHeader('Cache-Control', 'private, max-age=300'); res.end(Buffer.from(f.data));
+  } catch (e) { fail(res, e, 502); }
 });
 api.post('/billing/:cid/:qk/invoice', async (req, res) => {
   try { res.json(await createQuarterInvoice(await getDb(), req.params.cid, req.params.qk, String(req.body?.inspectionDate ?? ''))); } catch (e) { fail(res, e, 502); }
