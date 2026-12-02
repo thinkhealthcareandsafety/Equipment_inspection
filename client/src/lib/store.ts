@@ -151,7 +151,7 @@ export async function addPhoto(insp: Inspection, checkNo: number | null, blob: B
   return id;
 }
 
-export async function updateAsset(asset: Asset, patch: Partial<Pick<Asset, 'floorId' | 'locationId' | 'serialNumber' | 'manufacturer' | 'model' | 'installDate' | 'assetTag'>>) {
+export async function updateAsset(asset: Asset, patch: Partial<Pick<Asset, 'floorId' | 'locationId' | 'serialNumber' | 'manufacturer' | 'model' | 'installDate' | 'assetTag' | 'status'>>) {
   const flags = new Set(asset.dataFlags);
   const next = { ...asset, ...patch };
   if (next.floorId) flags.delete('FLOOR_UNASSIGNED'); else flags.add('FLOOR_UNASSIGNED');

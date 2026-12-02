@@ -16,6 +16,7 @@ import { Skeleton } from './Dashboard.tsx';
 import { floorLabel, type Floor } from '@think/shared';
 import { UnitPlace } from '../components/FloorTools.tsx';
 import { RedoSheet } from '../components/UnitTools.tsx';
+import { useDialogs } from '../components/Dialogs.tsx';
 import { productPhotoFor, uploadProductPhoto, useProductPhotos } from '../lib/products.ts';
 import { productKeys, productLabel } from '@think/shared';
 import { Camera } from 'lucide-react';
@@ -25,6 +26,7 @@ export function AssetPage() {
   const user = useUser();
   const nav = useNavigate();
   const toast = useToast();
+  const dialogs = useDialogs();
   const [edit, setEdit] = useState(false);
   useEffect(() => { if (assetId) rememberUnit(assetId); }, [assetId]);
   const [redo, setRedo] = useState(false);
@@ -79,8 +81,10 @@ export function AssetPage() {
           </span>
           <span className="flex flex-wrap items-center gap-2"><AssetStatusBadge status={asset.status} /><QuarterBadge asset={asset} /></span>
         </span>}
-        actions={can.inspect(user.role) && (draft || !lock) ? <Button variant={needsRetest ? 'danger' : 'primary'} size="lg" className="w-full sm:w-auto" icon={<ClipboardCheck className="h-5 w-5" />} onClick={start}>
-          {draft ? 'Continue inspection' : needsRetest ? 'Re-inspect' : 'Start inspection'}</Button> : undefined} />
+        actions={asset.status === 'removed' ? (can.inspect(user.role) ? <Button size="lg" onClick={() => void updateAsset(asset, { status: 'in_service' }).then(() => toast('Back on site – inspect it as usual'))}>Back on site</Button> : undefined)
+          : can.inspect(user.role) && (draft || !lock) ? <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <Button size="lg" onClick={async () => { if (await dialogs.confirm(`${asset.assetTag} is not at the site? It is left out of inspections and reports until it is back.`, { confirmLabel: 'Not on site' })) void updateAsset(asset, { status: 'removed' }).then(() => toast('Marked not on site')); }}>Not on site</Button><Button variant={needsRetest ? 'danger' : 'primary'} size="lg" className="w-full sm:w-auto" icon={<ClipboardCheck className="h-5 w-5" />} onClick={start}>
+          {draft ? 'Continue inspection' : needsRetest ? 'Re-inspect' : 'Start inspection'}</Button></div> : undefined} />
 
       {lock && !draft && (
         <div data-quarter-done className="mb-6 flex flex-wrap items-center gap-3 rounded-[20px] bg-emerald-500/[.09] p-4 ring-1 ring-emerald-500/20 sm:p-5">
