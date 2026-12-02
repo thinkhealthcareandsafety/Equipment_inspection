@@ -40,7 +40,8 @@ export const STATUS_LABELS: Record<CheckStatus, string> = {
   RECT: 'Rectified',
 };
 
-export type AssetStatus = 'in_service' | 'out_of_service' | 'retest_required' | 'removed';
+/** not_on_site: the unit was not at the site (moved / missing); it stays listed and reported, but is not due. */
+export type AssetStatus = 'in_service' | 'out_of_service' | 'retest_required' | 'removed' | 'not_on_site';
 
 export type DataFlag =
   | 'MAKE_UNKNOWN'

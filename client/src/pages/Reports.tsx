@@ -227,7 +227,7 @@ export function Reports() {
                   return (
                     <tr key={g.key} className="cursor-pointer hover:bg-slate-50" onClick={() => set(drill)}>
                       <td className="px-4 py-3 font-medium sm:px-5"><span className="inline-flex items-center gap-1">{g.label}<ChevronRight className="h-4 w-4 text-slate-300" /></span></td>
-                      <td className="px-3 py-3"><div className="flex items-center gap-2"><Bar value={g.compliance} tone="brand" /><span className="shrink-0 text-xs tabular text-slate-500">{g.inDate} of {g.assets}</span></div></td>
+                      <td className="px-3 py-3"><div className="flex items-center gap-2"><Bar value={g.compliance} tone="brand" /><span className="shrink-0 text-xs tabular text-slate-500">{g.inDate} of {g.assets - g.notOnSite}{g.notOnSite ? <span className="ml-1 font-semibold text-amber-700">· {g.notOnSite} not on site</span> : null}</span></div></td>
                       <td className={cx('px-3 py-3 text-right tabular', g.outOfService > 0 ? 'font-semibold text-rose-600' : 'text-slate-400')}>{g.outOfService}</td>
                       <td className={cx('px-4 py-3 text-right tabular sm:px-5', g.openDefects > 0 ? 'font-semibold text-rose-600' : 'text-slate-400')}>{g.openDefects}</td>
                     </tr>

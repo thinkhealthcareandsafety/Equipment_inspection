@@ -177,6 +177,16 @@ function kpis(doc: jsPDF, r: SiteReport, y: number) {
     text(doc, String(n), x + 4.4, y + 9.4, { size: 20, heavy: true, color: n || c === INK ? c : MUTED });
     text(doc, label, x + 4.4, y + 14, { size: 7.4, bold: true, color: MUTED });
   });
+  if (r.notOnSite?.length) {
+    // Units on the site's list that were not there on the day: named, not counted as missed.
+    const line = `Not on site: ${r.notOnSite.map((u) => `${u.tag} (${u.type}${u.place ? `, ${u.place}` : ''})`).join('; ')} – not available at the site on the inspection day.`;
+    font(doc, 'bold'); doc.setFontSize(8);
+    const lines = doc.splitTextToSize(line, CW - 8) as string[];
+    const bh = 5 + lines.length * 3.8;
+    doc.setFillColor(255, 247, 230); doc.roundedRect(MX, y + h + 3, CW, bh, 2.4, 2.4, 'F');
+    lines.forEach((l, k) => text(doc, l, MX + 4, y + h + 7.6 + k * 3.8, { size: 8, bold: true, color: [146, 82, 0] }));
+    return y + h + 3 + bh + 7;
+  }
   return y + h + 8;
 }
 

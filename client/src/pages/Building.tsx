@@ -99,11 +99,12 @@ export function BuildingPage() {
   const types = [...new Set(assets.map((a) => a.equipmentType))];
   const quarter = quarterOf();
   const kp = {
-    oos: assets.filter((a) => a.status !== 'in_service').length,
+    oos: assets.filter((a) => a.status !== 'in_service' && a.status !== 'not_on_site').length,
+    away: assets.filter((a) => a.status === 'not_on_site').length,
     todo: assets.filter((a) => needsInspection(a)).length,
     missing: assets.filter((a) => missingDetails(a).length > 0).length,
   };
-  const doneQ = assets.length - kp.todo;
+  const doneQ = assets.length - kp.away - kp.todo;
   const visit = nextVisit(data.visits, buildingId);
 
   const setHere = (id: string) => {
@@ -163,7 +164,7 @@ export function BuildingPage() {
         <div className="p-4">
           <div className="flex items-baseline justify-between gap-2">
             <span><b className="text-[22px] tabular tracking-[-0.02em]">{doneQ}</b><span className="text-[15px] text-slate-500"> of {assets.length} done</span></span>
-            <span className="text-[13px] text-slate-500">{kp.todo ? `${kp.todo} to do · ${daysLeftIn(quarter)} days left` : `All done for ${quarterName(quarter)}`}</span>
+            <span className="text-[13px] text-slate-500">{kp.todo ? `${kp.todo} to do · ${daysLeftIn(quarter)} days left` : `All done for ${quarterName(quarter)}`}{kp.away ? ` · ${kp.away} not on site` : ''}</span>
           </div>
           <div className="mt-2"><Bar value={assets.length ? (doneQ / assets.length) * 100 : 0} tone="brand" /></div>
           <div className="mt-3 grid grid-cols-3 gap-2">
@@ -192,7 +193,7 @@ export function BuildingPage() {
           <div className="mb-2.5 text-[13px] font-semibold text-slate-500">{quarterLabel(quarter)}</div>
           <div className="flex items-baseline gap-1.5"><span className="text-[26px] font-bold leading-none tracking-[-0.02em] tabular">{doneQ}</span><span className="text-[15px] text-slate-500">of {assets.length} done</span></div>
           <div className="mt-2.5"><Bar value={assets.length ? (doneQ / assets.length) * 100 : 0} tone="brand" /></div>
-          <div className="mt-2 text-[13px] text-slate-500">{kp.todo === 0 ? `Every unit is done for ${quarterName(quarter)}` : `${kp.todo} to inspect · ${daysLeftIn(quarter)} days left`}</div>
+          <div className="mt-2 text-[13px] text-slate-500">{kp.todo === 0 ? `Every unit is done for ${quarterName(quarter)}` : `${kp.todo} to inspect · ${daysLeftIn(quarter)} days left`}{kp.away ? ` · ${kp.away} not on site` : ''}</div>
         </div>
         <div className="bg-white p-4 sm:p-5">
           <div className="mb-2.5 text-[13px] font-semibold text-slate-500">SPOC</div>

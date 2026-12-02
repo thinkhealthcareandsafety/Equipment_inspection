@@ -35,7 +35,7 @@ export async function sendVisitMail(q: Queryable, visit: Visit, change: VisitCha
   const cc = going.length ? team.filter((m) => !going.includes(m)) : [];
   const qStart = quarterOf(visit.date).from;
   const units = Number((await q.query<{ n: string }>(
-    `SELECT count(*) AS n FROM assets WHERE building_id = $1 AND status <> 'removed' AND (last_inspection_date IS NULL OR last_inspection_date < $2)`,
+    `SELECT count(*) AS n FROM assets WHERE building_id = $1 AND status NOT IN ('removed', 'not_on_site') AND (last_inspection_date IS NULL OR last_inspection_date < $2)`,
     [visit.buildingId, qStart])).rows[0]?.n ?? 0);
   const contact = (b.contacts ?? []).find((c) => c.phone) ?? (b.contacts ?? [])[0];
   const po = (await q.query<{ number: string; doc_date: string | null }>(

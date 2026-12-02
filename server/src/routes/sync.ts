@@ -159,7 +159,7 @@ async function apply(q: Queryable, u: AuthUser, type: string, p: any, meta: Meta
       const cols: Record<string, string> = { floorId: 'floor_id', locationId: 'location_id', serialNumber: 'serial_number',
         manufacturer: 'manufacturer', model: 'model', installDate: 'install_date', assetTag: 'asset_tag', status: 'status' };
       // "Not on site" (2 Dec 2026): a unit can only be taken off the site or put back, nothing else, from here.
-      if ('status' in (p.patch ?? {}) && !['removed', 'in_service'].includes(p.patch.status)) throw new OpError('invalid', 'Unit status can only be set to removed or in service');
+      if ('status' in (p.patch ?? {}) && !['not_on_site', 'in_service'].includes(p.patch.status)) throw new OpError('invalid', 'Unit status can only be set to not on site or in service');
       const changes: Record<string, { from: unknown; to: unknown }> = {};
       const sets: string[] = []; const params: unknown[] = [p.id];
       for (const k of allowed) {

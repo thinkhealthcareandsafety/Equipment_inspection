@@ -76,7 +76,8 @@ export const ASSET_STATUS: Record<AssetStatus, { label: string; tone: Tone }> = 
   in_service: { label: 'In service', tone: 'green' },
   out_of_service: { label: 'Out of service', tone: 'red' },
   retest_required: { label: 'Re-test required', tone: 'amber' },
-  removed: { label: 'Not on site', tone: 'slate' },
+  removed: { label: 'Removed', tone: 'slate' },
+  not_on_site: { label: 'Not on site', tone: 'amber' },
 };
 export function AssetStatusBadge({ status }: { status: AssetStatus }) {
   const s = ASSET_STATUS[status];

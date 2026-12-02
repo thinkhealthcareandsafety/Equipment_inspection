@@ -23,7 +23,7 @@ export const GROUP_LABELS: Record<GroupBy, string> = { city: 'City', building: '
 export interface GroupRow {
   key: string; label: string; sub: string;
   assets: number; inspected: number; inspections: number; passed: number; passRate: number | null;
-  openDefects: number; outOfService: number;
+  openDefects: number; outOfService: number; notOnSite: number;
   /** Units not yet inspected in the quarter (for a finished quarter: missed). */
   todo: number;
   never: number;
@@ -50,7 +50,7 @@ export interface Report {
     inDate: number;
     /** Units not inspected in the quarter yet (missed, for a finished quarter). */
     todo: number;
-    openDefects: number; safetyCritical: number; outOfService: number; never: number; incompleteData: number;
+    openDefects: number; safetyCritical: number; outOfService: number; never: number; incompleteData: number; notOnSite: number;
   };
   groups: GroupRow[];
   defects: DefectRow[];
@@ -143,7 +143,7 @@ export function buildReport(
   for (const a of assets) {
     const [key, label, sub] = keyOf(a);
     const g = groups.get(key) ?? { key, label, sub, assets: 0, inspected: 0, inspections: 0, passed: 0, passRate: null,
-      openDefects: 0, outOfService: 0, todo: 0, never: 0, compliance: 0, inDate: 0, doneFailed: 0 };
+      openDefects: 0, outOfService: 0, notOnSite: 0, todo: 0, never: 0, compliance: 0, inDate: 0, doneFailed: 0 };
     g.assets++;
     const ins = inspByAsset.get(a.id) ?? [];
     if (ins.length) g.inspected++;
@@ -152,20 +152,22 @@ export function buildReport(
     g.openDefects += a.openDefects.length;
     if (a.status === 'out_of_service') g.outOfService++;
     if (!a.lastInspectionDate) g.never++;
-    if (isDone(a)) { g.inDate++; if (a.status === 'out_of_service') g.doneFailed++; } else g.todo++;
+    if (a.status === 'not_on_site') g.notOnSite++;
+    else if (isDone(a)) { g.inDate++; if (a.status === 'out_of_service') g.doneFailed++; } else g.todo++;
     groups.set(key, g);
   }
-  const rows = [...groups.values()].map((g) => ({ ...g, passRate: g.inspections ? pct(g.passed, g.inspections) : null, compliance: pct(g.inDate, g.assets) }))
+  const rows = [...groups.values()].map((g) => ({ ...g, passRate: g.inspections ? pct(g.passed, g.inspections) : null, compliance: pct(g.inDate, g.assets - g.notOnSite) }))
     .sort((a, b) => (a.sub + a.label).localeCompare(b.sub + b.label, undefined, { numeric: true }));
 
   const defects: DefectRow[] = assets.flatMap((a) => a.openDefects.map((d) => ({ ...d, asset: a, building: bById.get(a.buildingId), floor: a.floorId ? fById.get(a.floorId) : undefined })))
     .sort((x, y) => Number(y.safetyCritical) - Number(x.safetyCritical) || x.raisedAt.localeCompare(y.raisedAt));
   const siteName = (a: Asset) => `${bById.get(a.buildingId)?.city ?? ''} ${bById.get(a.buildingId)?.name ?? ''}`;
-  const toInspect = assets.filter((a) => !isDone(a))
+  const away = assets.filter((a) => a.status === 'not_on_site').length;
+  const toInspect = assets.filter((a) => a.status !== 'not_on_site' && !isDone(a))
     .sort((x, y) => siteName(x).localeCompare(siteName(y)) || x.assetTag.localeCompare(y.assetTag, undefined, { numeric: true }));
 
   const passed = inspections.filter((i) => !i.result.defectsIdentified).length;
-  const done = assets.length - toInspect.length;
+  const done = assets.length - away - toInspect.length;
 
   return {
     range, quarter, closed, daysLeft,
@@ -174,7 +176,8 @@ export function buildReport(
       inspectedInPeriod: new Set(inspections.map((i) => i.assetId)).size,
       inspections: inspections.length,
       passRate: inspections.length ? pct(passed, inspections.length) : null,
-      compliance: pct(done, assets.length),
+      compliance: pct(done, assets.length - away),
+      notOnSite: away,
       inDate: done,
       todo: toInspect.length,
       openDefects: defects.length,

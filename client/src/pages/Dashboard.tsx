@@ -85,7 +85,7 @@ function ThisQuarter({ data, report, byCity }: { data: AllData; report: Report; 
   const q = report.quarter;
   const next = shiftQuarter(q, 1);
   const k = report.kpis;
-  const total = k.assets, done = k.inDate, todo = k.todo;
+  const total = k.assets, done = k.inDate, todo = k.todo; // total includes units not on site (shown, not due)
   const bById = new Map(data.buildings.map((b) => [b.id, b]));
   const outList = report.assets.filter((a) => a.status === 'out_of_service');
   const failedThisQuarter = outList.filter((a) => inQuarter(a.lastInspectionDate, q)).length;
@@ -95,7 +95,7 @@ function ThisQuarter({ data, report, byCity }: { data: AllData; report: Report; 
 
   // Pace: share of units done vs share of the quarter gone, and what a working day (Mon–Sat) needs from here.
   const elapsed = quarterElapsed(q, today);
-  const share = total ? done / total : 0;
+  const share = total - k.notOnSite ? done / (total - k.notOnSite) : 0;
   const workDays = Array.from({ length: daysLeftIn(q, today) }, (_, i) => addDays(today, i)).filter((d) => weekday(d) !== 'Sun').length;
   const perDay = workDays ? Math.ceil(todo / workDays) : todo;
   const pace = todo === 0 ? 'done' : share + 0.02 >= elapsed ? 'on' : 'behind';
@@ -125,7 +125,7 @@ function ThisQuarter({ data, report, byCity }: { data: AllData; report: Report; 
       {/* The five numbers first: each one opens the list behind it */}
       <Card data-kpis className="mt-3 overflow-hidden">
         <div className="grid grid-cols-2 gap-px bg-black/[.07] md:grid-cols-5 [&>*:last-child]:col-span-2 md:[&>*:last-child]:col-span-1">
-          <Kpi to="/reports?view=done" label="Done" value={done} sub={`of ${total} units · ${pct}%`} tone={done ? 'green' : 'muted'} bar={share} barTone="green" />
+          <Kpi to="/reports?view=done" label="Done" value={done} sub={`of ${total - k.notOnSite} units · ${pct}%${k.notOnSite ? ` · ${k.notOnSite} not on site` : ''}`} tone={done ? 'green' : 'muted'} bar={share} barTone="green" />
           <Kpi to="/reports?view=due" label="To inspect" value={todo} sub={`at ${sitesWithWork} ${sitesWithWork === 1 ? 'site' : 'sites'}`} tone={closing ? 'amber' : 'ink'} bar={total ? todo / total : 0} barTone={closing ? 'amber' : 'slate'} />
           <Kpi to="/reports?view=oos" label="Do not use" value={k.outOfService} sub="out of service" tone={k.outOfService ? 'red' : 'muted'} bar={total ? k.outOfService / total : 0} barTone="red" />
           <Kpi to="/sites" label="Sites finished" value={sitesDone} sub={`of ${report.groups.length} sites`} tone={sitesDone ? 'green' : 'muted'} bar={sitesDone / sitesTotal} barTone="green" />

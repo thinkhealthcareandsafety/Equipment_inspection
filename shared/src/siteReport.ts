@@ -83,6 +83,8 @@ export interface SiteReport {
   airFilled: number;
   /** Everything to do across the site, biggest first ("Needs new unit" always first). */
   actionPlan: ActionLine[];
+  /** Units listed for the site but not there on the day (not counted as due or missed). */
+  notOnSite: { tag: string; type: string; place: string }[];
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -133,8 +135,10 @@ export function buildSiteReport(o: {
   building: Building; client?: { name: string } | null; floors: Floor[]; assets: Asset[]; inspections: Inspection[];
   templates: Record<string, ChecklistTemplate>; from: string; to: string; doneBy?: string[]; today: string;
 }): SiteReport {
-  const units = o.assets.filter((a) => a.buildingId === o.building.id && a.status !== 'removed');
   const floorById = new Map(o.floors.map((f) => [f.id, f]));
+  const notOnSite = o.assets.filter((a) => a.buildingId === o.building.id && a.status === 'not_on_site')
+    .map((a) => ({ tag: a.assetTag, type: EQUIPMENT_LABELS[a.equipmentType], place: a.floorId && floorById.get(a.floorId) ? floorById.get(a.floorId)!.name : '' }));
+  const units = o.assets.filter((a) => a.buildingId === o.building.id && a.status !== 'removed' && a.status !== 'not_on_site');
   // The latest signed inspection of each unit in the period.
   const latest = new Map<string, Inspection>();
   for (const i of o.inspections) {
@@ -212,6 +216,6 @@ export function buildSiteReport(o: {
     site: o.building.name, city: o.building.city, address: o.building.address ?? '', client: o.client?.name ?? '',
     dates, doneBy: o.doneBy?.length ? o.doneBy : techs, generatedOn: o.today,
     total: units.length, inspected, passed, failed: inspected - passed, notInspected: units.length - inspected,
-    byType: byType.filter((r) => r.total > 0), failedRows: rows, airFilled, actionPlan,
+    byType: byType.filter((r) => r.total > 0), failedRows: rows, airFilled, notOnSite, actionPlan,
   };
 }

@@ -133,7 +133,7 @@ interface ContractRow {
 export async function billingOverview(db: Queryable, today = todayISO()) {
   const contracts = (await db.query<ContractRow>(`SELECT * FROM contracts ORDER BY city, location_name`)).rows;
   const sites = new Map((await db.query<{ id: string; name: string; city: string }>(`SELECT id, name, city FROM buildings`)).rows.map((b) => [b.id, b]));
-  const units = (await db.query<{ building_id: string; n: string }>(`SELECT building_id, count(*) n FROM assets WHERE status <> 'removed' GROUP BY building_id`)).rows;
+  const units = (await db.query<{ building_id: string; n: string }>(`SELECT building_id, count(*) n FROM assets WHERE status NOT IN ('removed', 'not_on_site') GROUP BY building_id`)).rows;
   const unitCount = new Map(units.map((u) => [u.building_id, Number(u.n)]));
   const done = (await db.query<{ building_id: string; asset_id: string; d: string }>(
     `SELECT building_id, asset_id, inspection_date d FROM inspections WHERE status = 'finalized'`)).rows;

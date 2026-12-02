@@ -98,7 +98,7 @@ export function unitQuarterState(asset: Pick<Asset, 'lastInspectionDate'>, today
 
 /** Still needs this quarter's inspection (removed units never do). */
 export const needsInspection = (asset: Pick<Asset, 'lastInspectionDate' | 'status'>, today: string = todayISO()) =>
-  asset.status !== 'removed' && !doneInQuarter(asset, quarterOf(today));
+  asset.status !== 'removed' && asset.status !== 'not_on_site' && !doneInQuarter(asset, quarterOf(today));
 
 export interface QuarterLock { quarter: Quarter; opens: Quarter; lastDate: string }
 

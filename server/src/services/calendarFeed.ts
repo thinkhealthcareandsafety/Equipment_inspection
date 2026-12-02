@@ -32,7 +32,7 @@ export async function calendarFeed(q: Queryable): Promise<string> {
      WHERE v.status = 'planned' AND v.visit_date >= $1 ORDER BY v.visit_date`, [from])).rows;
   const ids = [...new Set(visits.map((v) => v.building_id as string))];
   const assets = ids.length ? (await q.query<Record<string, any>>(
-    `SELECT building_id, status, last_inspection_date FROM assets WHERE building_id = ANY($1::uuid[]) AND status <> 'removed'`, [ids])).rows : [];
+    `SELECT building_id, status, last_inspection_date FROM assets WHERE building_id = ANY($1::uuid[]) AND status NOT IN ('removed', 'not_on_site')`, [ids])).rows : [];
   const units = new Map<string, { total: number; todo: number }>();
   for (const a of assets) {
     const u = units.get(a.building_id) ?? { total: 0, todo: 0 };

@@ -81,9 +81,9 @@ export function AssetPage() {
           </span>
           <span className="flex flex-wrap items-center gap-2"><AssetStatusBadge status={asset.status} /><QuarterBadge asset={asset} /></span>
         </span>}
-        actions={asset.status === 'removed' ? (can.inspect(user.role) ? <Button size="lg" onClick={() => void updateAsset(asset, { status: 'in_service' }).then(() => toast('Back on site – inspect it as usual'))}>Back on site</Button> : undefined)
+        actions={asset.status === 'not_on_site' ? (can.inspect(user.role) ? <Button size="lg" onClick={() => void updateAsset(asset, { status: 'in_service' }).then(() => toast('Back on site – inspect it as usual'))}>Back on site</Button> : undefined)
           : can.inspect(user.role) && (draft || !lock) ? <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-          <Button size="lg" onClick={async () => { if (await dialogs.confirm(`${asset.assetTag} is not at the site? It is left out of inspections and reports until it is back.`, { confirmLabel: 'Not on site' })) void updateAsset(asset, { status: 'removed' }).then(() => toast('Marked not on site')); }}>Not on site</Button><Button variant={needsRetest ? 'danger' : 'primary'} size="lg" className="w-full sm:w-auto" icon={<ClipboardCheck className="h-5 w-5" />} onClick={start}>
+          <Button size="lg" onClick={async () => { if (await dialogs.confirm(`${asset.assetTag} is not at the site? It is left out of inspections and reports until it is back.`, { confirmLabel: 'Not on site' })) void updateAsset(asset, { status: 'not_on_site' }).then(() => toast('Marked not on site')); }}>Not on site</Button><Button variant={needsRetest ? 'danger' : 'primary'} size="lg" className="w-full sm:w-auto" icon={<ClipboardCheck className="h-5 w-5" />} onClick={start}>
           {draft ? 'Continue inspection' : needsRetest ? 'Re-inspect' : 'Start inspection'}</Button></div> : undefined} />
 
       {lock && !draft && (
