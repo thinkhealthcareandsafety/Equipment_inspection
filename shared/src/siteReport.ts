@@ -207,7 +207,7 @@ export function buildSiteReport(o: {
   const inspected = byType.reduce((n, r) => n + r.inspected, 0);
   const passed = byType.reduce((n, r) => n + r.passed, 0);
   const dates = [...new Set([...latest.values()].map((i) => i.header.inspectionDate!))].sort();
-  const techs = [...new Set([...latest.values()].map((i) => i.header.technician?.trim()).filter(Boolean) as string[])];
+  const techs = [...new Set([...latest.values()].flatMap((i) => (i.header.technician ?? '').split(/\s*,\s*/)).map((t) => t.trim()).filter(Boolean))];
   return {
     site: o.building.name, city: o.building.city, address: o.building.address ?? '', client: o.client?.name ?? '',
     dates, doneBy: o.doneBy?.length ? o.doneBy : techs, generatedOn: o.today,

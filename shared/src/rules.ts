@@ -313,7 +313,8 @@ export const REVIEW_REQUIRED = false;
  */
 export function isMine(insp: Inspection, user: { id: string; name: string }): boolean {
   const t = insp.header.technician?.trim();
-  return t ? t === user.name : insp.createdBy === user.id;
+  // Two inspectors on one visit (2 Dec 2026): "Shikha, Ashish Dalal" is mine for either of them.
+  return t ? t.split(/\s*,\s*/).includes(user.name) : insp.createdBy === user.id;
 }
 
 export const isOpen = (insp: Inspection) => insp.status === 'draft' || insp.status === 'returned';

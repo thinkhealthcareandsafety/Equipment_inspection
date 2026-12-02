@@ -18,20 +18,26 @@ export const DESIGNATIONS = ['Inspector', 'Senior Inspector', 'Trainer', 'Traine
 export function PersonPicker({ value, onChange, disabled, error }: { value: string; onChange: (v: string) => void; disabled?: boolean; error?: boolean }) {
   const team = useTeam();
   const [open, setOpen] = useState(false);
-  const known = team.some((m) => m.name === value);
+  // One or more inspectors (2 Dec 2026: Shikha and Ashish inspect together): tap to add or remove; kept as "A, B".
+  const picked = value ? value.split(/\s*,\s*/).filter(Boolean) : [];
+  const names = [...new Set([...team.map((m) => m.name), ...picked])];
+  const toggle = (n: string) => onChange((picked.includes(n) ? picked.filter((x) => x !== n) : [...picked, n]).join(', '));
   return (
     <>
-      <div className="flex gap-2">
-        <Select className="flex-1" error={error} disabled={disabled} value={value} onChange={onChange} placeholder="Select inspector…" ariaLabel="Inspector"
-          options={[...team.map((m) => ({ value: m.name, label: m.name, hint: m.designation, text: m.name })), ...(value && !known ? [{ value, label: value, text: value }] : [])]}
-          footer={disabled ? undefined : (close) => (
-            <button type="button" onClick={() => { close(); setOpen(true); }} className="flex min-h-[44px] w-full items-center gap-3 rounded-[10px] px-3 text-left text-[16px] font-semibold text-brand-700 transition hover:bg-brand-500/[.08]">
-              <UserPlus className="h-[18px] w-[18px]" />Someone else…
+      <div className={`flex flex-wrap gap-2 rounded-[12px] ${error ? 'ring-2 ring-rose-400 p-1' : ''}`} role="group" aria-label="Inspectors">
+        {names.map((n) => {
+          const on = picked.includes(n);
+          return (
+            <button key={n} type="button" disabled={disabled} onClick={() => toggle(n)} aria-pressed={on}
+              className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-[15px] font-medium transition active:scale-[.97] disabled:opacity-60 ${on ? 'bg-ink-950 text-white' : 'bg-white text-slate-800 shadow-[0_0_0_0.5px_rgb(0_0_0/0.12)] hover:bg-slate-50'}`}>
+              {on && <span aria-hidden>✓</span>}{n}
             </button>
-          )} />
-        {!disabled && <Button type="button" variant="secondary" className="shrink-0 px-3" title="Choose or add a person" onClick={() => setOpen(true)}><UserPlus className="h-4 w-4" /></Button>}
+          );
+        })}
+        {!disabled && <button type="button" onClick={() => setOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold text-brand-700 hover:bg-brand-500/[.08]"><UserPlus className="h-4 w-4" />Someone else</button>}
       </div>
-      <PickPersonSheet open={open} onClose={() => setOpen(false)} current={value} onPick={(n) => { onChange(n); setOpen(false); }} />
+      {picked.length > 1 && <div className="mt-1.5 text-[13px] text-slate-500">{picked.length} inspectors · both names go on the report</div>}
+      <PickPersonSheet open={open} onClose={() => setOpen(false)} current={value} onPick={(n) => { if (!picked.includes(n)) onChange([...picked, n].join(', ')); setOpen(false); }} />
     </>
   );
 }
