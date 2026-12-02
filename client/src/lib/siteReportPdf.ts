@@ -179,7 +179,7 @@ function kpis(doc: jsPDF, r: SiteReport, y: number) {
   });
   if (r.notOnSite?.length) {
     // Units on the site's list that were not there on the day: named, not counted as missed.
-    const line = `Not on site: ${r.notOnSite.map((u) => `${u.tag} (${u.type}${u.place ? `, ${u.place}` : ''})`).join('; ')} – not available at the site on the inspection day.`;
+    const line = `Not on site: ${r.notOnSite.map((u) => `${u.tag} (${u.type}${u.place ? `, ${u.place}` : ''})`).join('; ')}: not available at the site on the inspection day.`;
     font(doc, 'bold'); doc.setFontSize(8);
     const lines = doc.splitTextToSize(line, CW - 8) as string[];
     const bh = 5 + lines.length * 3.8;
